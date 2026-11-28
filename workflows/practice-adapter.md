@@ -20,7 +20,16 @@ write call, including initialization, checkpoints and status transitions. A
 submission is not consent. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. Use `practice_create_note` / `practice_update_note`
 for approved practice notes. Do not toggle modules through note writes.
 
-No local shell, Python, Git or arbitrary program execution is available. If
-writes are disabled, coach and draft in chat and explicitly report that nothing
+This MCP server does not execute code. Check the host session's tools separately.
+For an algorithm submission, before grading or previewing a save, use an available
+sandboxed host runner for the submitted language to run the final code unchanged
+against all public examples and relevant edge cases. Compare with a small brute-force
+reference when practical. Record what actually ran, including failures. If execution
+is unavailable, label the review inspection only; do not report that tests passed.
+For a problem with an online judge, local checks are not an Accepted verdict:
+without a judge result for the final submission, mark `tests_pass` unmet and explain
+which evidence is missing. Distinguish a learner-reported verdict from a host run.
+
+If writes are disabled, coach and draft in chat and explicitly report that nothing
 was saved. Do not claim a timer or code execution occurred unless an actual host
 tool performed it. Domain workflows own coaching and assessment.
