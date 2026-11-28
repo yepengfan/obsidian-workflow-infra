@@ -22,7 +22,7 @@ const app = new App({name:'Algorithm verdict',version:'1.0.0'},{});
 const controls = document.querySelector('fieldset'), status = document.querySelector('[role=status]');
 let attempt;
 app.ontoolresult = result => {
-  if (attempt || result.isError || !result.structuredContent?.attempt_id) return;
+  if (attempt || result.isError || !result.structuredContent?.preview_id) return;
   attempt = result.structuredContent;
   document.querySelector('pre').textContent = attempt.id + ' · ' + attempt.attempt_id + '\\n' + attempt.preview;
   controls.disabled = false;
@@ -32,7 +32,7 @@ document.querySelectorAll('button').forEach((button,i) => button.onclick = async
   if (!attempt || controls.disabled) return;
   controls.disabled = true;
   try {
-    const sent = await app.sendMessage({role:'user',content:[{type:'text',text:attempt.id + ', attempt ' + attempt.attempt_id + ': ' + replies[i]}]});
+    const sent = await app.sendMessage({role:'user',content:[{type:'text',text:attempt.id + ', attempt ' + attempt.attempt_id + ', preview ' + attempt.preview_id + ': ' + replies[i]}]});
     if (sent.isError) throw Error();
     status.textContent = 'Response sent to chat.';
   } catch { controls.disabled = false; status.textContent = 'Could not send. Try again or reply in chat.'; }

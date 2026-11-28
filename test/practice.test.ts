@@ -752,6 +752,13 @@ it('exposes and executes the workflow through the real stateless MCP SDK client'
       .toEqual([{ type: 'oauth2', scopes: ['openid', options.scope, `${options.resource}/write`] }]);
     const workflow = await client.callTool({ name: 'practice', arguments: {} });
     expect(workflow.structuredContent).toMatchObject({ status: 'overview', selected_domain: null, source_commit: bundle.sourceCommit });
+    const previewId = async (preview: string) => {
+      const card = await client.callTool({ name: 'practice_confirm_verdict', arguments: {
+        id: item.id, attempt_id: 'e8c1dc3a-7cdd-4c93-a420-16278c975ba1', preview,
+      } });
+      return z.object({ preview_id: z.string().regex(/^[a-f0-9]{64}$/u) }).parse(card.structuredContent).preview_id;
+    };
+    expect(await previewId('Time: 1 min')).not.toBe(await previewId('Time: 2 min'));
     const denied = await client.callTool({ name: 'practice_add_review', arguments: request });
     expect(denied.isError).toBe(true); expect(denied._meta?.['mcp/www_authenticate']).toContain('/write'); expect(store.writes).toHaveLength(0);
     writableToken = true;

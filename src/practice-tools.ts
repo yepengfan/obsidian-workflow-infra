@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { writeScope } from './auth.js';
@@ -55,7 +56,7 @@ export function registerPracticeTools(server: McpServer, practice: Practice, set
     _meta: { ...readSecurity._meta, ...verdictToolMetadata },
     description: 'Show clickable judge-verdict choices for an Algorithm attempt. Supply the complete proposed save if Accepted. Presenting the card neither confirms nor writes anything. Wait for the learner response for this exact attempt before saving.',
     inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), preview: z.string().trim().min(1).max(16000) }) },
-  input => result(async () => input));
+  input => result(async () => ({ ...input, preview_id: createHash('sha256').update(input.preview).digest('hex') })));
   const writeSecurity = writeToolSecurity(settings);
   const write = (work: () => Promise<object>) => result(async () => { await authorizeWrite(); return work(); });
   const canvasPath = z.string().max(1024);
