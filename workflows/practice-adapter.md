@@ -14,13 +14,16 @@ Each `practice_reviews` call returns one domain's complete queue, already
 ordered; there are no pages or cursors. A newly added review can take a few
 seconds to appear.
 
-Whenever practice asks the learner to select among known options, offer those choices
-as native one-click actions if the client supports them. This applies throughout the
+Whenever practice asks the learner to select among known options, check the tools
+available in this session. If a native tool can ask a multiple-choice question or
+collect a selection, invoke it with the actual choices and wait for the learner's
+selection. Do not substitute a Markdown A/B/C list for an available choice tool
+or describe plain text as clickable. This applies throughout the
 session, not just at save time: choosing a domain or problem, showing more items,
 resuming a session, retrying, continuing or stopping. Choose labels and layout to fit
 the conversation. If options exceed the client's limit, offer a short relevant set
 and a native way to see the rest. If native selection is unavailable, accept a short
-text reply; do not invent action links or build a widget. Keep genuinely open-ended
+text reply to one concise question; do not invent action links or build a widget. Keep genuinely open-ended
 answers, such as code and reflections, free-form. A selection authorizes only the
 named action, not an unrelated save.
 
