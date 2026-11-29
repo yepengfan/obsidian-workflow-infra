@@ -14,6 +14,16 @@ Each `practice_reviews` call returns one domain's complete queue, already
 ordered; there are no pages or cursors. A newly added review can take a few
 seconds to appear.
 
+Whenever practice asks the learner to select among known options, offer those choices
+as native one-click actions if the client supports them. This applies throughout the
+session, not just at save time: choosing a domain or problem, showing more items,
+resuming a session, retrying, continuing or stopping. Choose labels and layout to fit
+the conversation. If options exceed the client's limit, offer a short relevant set
+and a native way to see the rest. If native selection is unavailable, accept a short
+text reply; do not invent action links or build a widget. Keep genuinely open-ended
+answers, such as code and reflections, free-form. A selection authorizes only the
+named action, not an unrelated save.
+
 Use neutral prompts until the independent submission ends. Keep learner
 reflections verbatim. Preview and obtain explicit save confirmation before every
 write call, including initialization, checkpoints and status transitions. A
