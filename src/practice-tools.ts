@@ -51,7 +51,7 @@ export function registerPracticeTools(server: McpServer, practice: Practice, set
     inputSchema: blockTemplateSchema }, input => result(() => practice.blockTemplate(input)));
   if (!settings.practice.writesEnabled) return;
   server.registerTool('practice_confirm_verdict', { ...readSecurity, outputSchema,
-    description: 'Prepare a read-only Algorithm save preview for native conversation. Present the proposed record once and await explicit confirmation of this exact preview before saving. Set accepted_reported only for a learner-reported Accepted on this submission.',
+    description: 'Prepare a read-only Algorithm save preview for native conversation. Present the proposed record once and await explicit confirmation of this exact preview before saving. Set accepted_reported only for a learner-reported Accepted on this submission. When false, ask for the judge verdict in the preview reply: saving the conditional record requires both an explicit Accepted verdict and consent to save. A bare save confirmation, another verdict or no verdict does not authorize that write.',
     inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), accepted_reported: z.boolean().default(false), summary: z.string().trim().min(1).max(500).optional(), preview: z.string().trim().min(1).max(16000) }) },
   input => result(async () => ({ ...input, preview_id: createHash('sha256').update(JSON.stringify([input.summary, input.preview, input.accepted_reported])).digest('hex') })));
   const writeSecurity = writeToolSecurity(settings);

@@ -35,7 +35,11 @@ reported Accepted, reuse the submitted time and reflection; do not ask again.
 Call `practice_confirm_verdict` with the item ID, current attempt UUID, brief summary
 and full proposed record. Set `accepted_reported` only for a learner-reported Accepted
 on this exact submission, never from local tests. Otherwise make the preview conditional
-on Accepted. A known non-accepted verdict must not be presented as Accepted.
+on Accepted and ask in the same reply whether the judge accepted this exact submission.
+When `accepted_reported` is false, require both an explicit Accepted verdict and consent
+to save this preview. “Yes, save” alone confirms only the save, not the verdict; ask for
+the missing result. A non-accepted or unknown verdict does not authorize the conditional
+write. When Accepted was already reported, ask only for save confirmation.
 Present the proposed record once in the assistant's normal reply. Choose the wording
 and layout natively; no custom card or required format. Use a native reply action if
 available, otherwise accept a short chat response. Do not invent action links.
