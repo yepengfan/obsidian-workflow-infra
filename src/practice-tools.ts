@@ -54,9 +54,9 @@ export function registerPracticeTools(server: McpServer, practice: Practice, set
   registerVerdictWidget(server);
   server.registerTool('practice_confirm_verdict', { ...readSecurity, outputSchema,
     _meta: { ...readSecurity._meta, ...verdictToolMetadata },
-    description: 'Show clickable judge-verdict choices for an Algorithm attempt. Supply the complete proposed save if Accepted. Presenting the card neither confirms nor writes anything. Wait for the learner response for this exact attempt before saving.',
-    inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), preview: z.string().trim().min(1).max(16000) }) },
-  input => result(async () => ({ ...input, preview_id: createHash('sha256').update(input.preview).digest('hex') })));
+    description: 'Preview the Algorithm save and offer one primary confirmation. Set accepted_reported only when the learner already reported Accepted for this exact submission. Supply a brief summary and the complete proposed record. Presenting the card neither confirms nor writes anything. Wait for the learner response for this exact attempt before saving.',
+    inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), accepted_reported: z.boolean().default(false), summary: z.string().trim().min(1).max(500).optional(), preview: z.string().trim().min(1).max(16000) }) },
+  input => result(async () => ({ ...input, preview_id: createHash('sha256').update(JSON.stringify([input.summary, input.preview, input.accepted_reported])).digest('hex') })));
   const writeSecurity = writeToolSecurity(settings);
   const write = (work: () => Promise<object>) => result(async () => { await authorizeWrite(); return work(); });
   const canvasPath = z.string().max(1024);
