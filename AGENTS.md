@@ -1,6 +1,6 @@
 # Project instructions
 
-- Use `yepengfan[bot]` as Author and Committer for all new AI commits. Authenticate GitHub code writes and PR creation through its repository-scoped App session. Follow [the identity guide](docs/github-app-identity.md); stop if App identity cannot be verified. Never fall back to personal credentials.
+- Use `yepengfan[bot]` as Author and Committer for all new AI commits. Publish feature branches with the shared `~/.local/bin/publish-pr` command. Use a repository-scoped App session for other GitHub writes. Follow [the identity guide](docs/github-app-identity.md); stop if App identity cannot be verified. Never fall back to personal credentials.
 - The user reviews and merges PRs; agents must never merge them.
 - Infrastructure deployment requires the user to review the concrete CDK diff and confirm. Follow [the deployment workflow](docs/github-actions.md).
 

@@ -22,6 +22,18 @@ verified the App identity; then remove the plaintext source. Never print the
 PEM, JWT or installation token. A new GitHub App key can replace a lost key;
 validate the replacement before revoking the old key in GitHub.
 
+## Publish a feature branch
+
+From the feature worktree on the configured Mac, run:
+
+```sh
+~/.local/bin/publish-pr --title "Describe the change" --body "Summary and verification"
+```
+
+The Vault-blessed publisher verifies the App identity and repository scope, pushes the current commit, opens or reuses its PR, and requests review from `yepengfan`. This single invocation covers the identity check, push, and PR creation. To diagnose identity alone, run `~/.local/bin/publish-pr --check` from the same worktree. Stop if identity verification fails.
+
+PR comments, including an explicit `@codex review` request, are separate GitHub writes. Send one through the App session below when the task calls for it.
+
 ## App session adapter
 
 Node 22.18+ can execute `bin/github-app-session.ts` directly with its built-in
@@ -55,7 +67,7 @@ av inject --mode=env +GITHUB_APP_YOUR_APP_PRIVATE_KEY -- \
   /absolute/path/to/non-secret-config.json --check
 ```
 
-Use this route for pushes, PR creation and replies once its matching rule has
+Use this route for operations outside the publisher, such as replies, once its matching rule has
 been reviewed and a real `--check` succeeds without prompting. The adapter
 removes the selected environment variable before any subprocess starts; the
 child receives only the repository-scoped installation token. Environment
