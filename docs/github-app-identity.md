@@ -24,7 +24,7 @@ validate the replacement before revoking the old key in GitHub.
 
 ## Publish a feature branch
 
-From the feature worktree on the configured Mac, run:
+For ordinary publication, run the following from the feature worktree on the configured Mac. During [no-mistakes validation](#isolated-no-mistakes-validation), let the daemon publish after the gate passes.
 
 ```sh
 ~/.local/bin/publish-pr --title "Describe the change" --body "Summary and verification"
@@ -32,7 +32,7 @@ From the feature worktree on the configured Mac, run:
 
 The Vault-blessed publisher verifies the App identity and repository scope, pushes the current commit, opens or reuses its PR, and requests review from `yepengfan`. This single invocation covers the identity check, push, and PR creation. To diagnose identity alone, run `~/.local/bin/publish-pr --check` from the same worktree. Stop if identity verification fails.
 
-PR comments, including an explicit `@codex review` request, are separate GitHub writes. Send one through the App session below when the task calls for it.
+PR comments, including an explicit `@codex review` request, are separate GitHub writes. This repository reviews newly opened PRs automatically. Use the App session below for an explicit review request when a fresh review is needed.
 
 ## App session adapter
 
@@ -92,11 +92,7 @@ av inject --mode=fd +YOUR_APP_KEY_SECRET:3 -- \
 
 av inject --mode=fd +YOUR_APP_KEY_SECRET:3 -- \
   /absolute/path/to/node bin/github-app-session.ts \
-  /absolute/path/to/non-secret-config.json -- git push origin YOUR_BRANCH
-
-av inject --mode=fd +YOUR_APP_KEY_SECRET:3 -- \
-  /absolute/path/to/node bin/github-app-session.ts \
-  /absolute/path/to/non-secret-config.json -- gh-axi pr create --help
+  /absolute/path/to/non-secret-config.json -- gh-axi pr comment PR_NUMBER --body-file reply.md
 ```
 
 The FD route requires fresh Automic Approval for each invocation, even with a
@@ -139,9 +135,7 @@ so the installation scope is still an independent control.
 
 `--check` verifies real App-authenticated `gh auth status`, `gh-axi repo view`
 and Git HTTPS reads.
-It does not prove push or PR authorship. Validate those with a small bot commit,
-App-authenticated push and test PR, then inspect server-side commit identities
-and PR author.
+Verify publication on the next intended PR by inspecting its server-side commit identities, head SHA, author, and requested reviewer.
 
 ## Isolated no-mistakes validation
 
