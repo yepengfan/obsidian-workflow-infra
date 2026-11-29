@@ -40,9 +40,12 @@ When `accepted_reported` is false, require both an explicit Accepted verdict and
 to save this preview. “Yes, save” alone confirms only the save, not the verdict; ask for
 the missing result. A non-accepted or unknown verdict does not authorize the conditional
 write. When Accepted was already reported, ask only for save confirmation.
-Present the proposed record once in the assistant's normal reply. Choose the wording
-and layout natively; no custom card or required format. Use a native reply action if
-available, otherwise accept a short chat response. Do not invent action links.
+Present the proposed record once. Prefer a native one-click confirmation, choosing the
+wording and interaction that fit the conversation and client. If Accepted has not been
+reported, make the action explicitly report Accepted for this submission and authorize
+saving this preview in the same click. If already reported, the action confirms only
+the save. If the client offers no native action, accept a short chat response instead.
+Do not build a widget, invent an action link, or treat silence as consent.
 A preview is not consent. Save only after explicit confirmation for the current item,
 attempt UUID and `preview_id`. If the proposal changes or a reply is ambiguous, show
 the current preview and ask again. Do not claim anything is saved before verification.
