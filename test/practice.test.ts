@@ -752,6 +752,9 @@ it('exposes and executes the workflow through the real stateless MCP SDK client'
       .toEqual([{ type: 'oauth2', scopes: ['openid', options.scope, `${options.resource}/write`] }]);
     const workflow = await client.callTool({ name: 'practice', arguments: {} });
     expect(workflow.structuredContent).toMatchObject({ status: 'overview', selected_domain: null, source_commit: bundle.sourceCommit });
+    const verdictMeta = tools.find(tool => tool.name === 'practice_confirm_verdict')?._meta;
+    expect(verdictMeta).not.toHaveProperty('ui');
+    expect(verdictMeta).not.toHaveProperty('openai/outputTemplate');
     const previewId = async (preview: string) => {
       const card = await client.callTool({ name: 'practice_confirm_verdict', arguments: {
         id: item.id, attempt_id: 'e8c1dc3a-7cdd-4c93-a420-16278c975ba1', preview,

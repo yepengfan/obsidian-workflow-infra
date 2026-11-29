@@ -35,13 +35,18 @@ reported Accepted, reuse the submitted time and reflection; do not ask again.
 Call `practice_confirm_verdict` with the item ID, current attempt UUID, brief summary
 and full proposed record. Set `accepted_reported` only for a learner-reported Accepted
 on this exact submission, never from local tests. Otherwise make the preview conditional
-on Accepted. A known non-accepted verdict must not be presented as Accepted.
-Opening it is not consent. For a button response, require its item ID, attempt UUID
-and `preview_id` to match the latest card for the current proposal. If anything changes,
-issue a new card; if an old card is clicked, do not save. Only the matching learner response confirming Accepted
-and the preview authorizes the normal save; never apply an old card to a new attempt
-or a changed preview. Other choices do not authorize a write. If the host cannot
-show or send button responses, accept the same choices in chat. After a verified save,
+on Accepted and ask in the same reply whether the judge accepted this exact submission.
+When `accepted_reported` is false, require both an explicit Accepted verdict and consent
+to save this preview. “Yes, save” alone confirms only the save, not the verdict; ask for
+the missing result. A non-accepted or unknown verdict does not authorize the conditional
+write. When Accepted was already reported, ask only for save confirmation.
+Present the proposed record once in the assistant's normal reply. Choose the wording
+and layout natively; no custom card or required format. Use a native reply action if
+available, otherwise accept a short chat response. Do not invent action links.
+A preview is not consent. Save only after explicit confirmation for the current item,
+attempt UUID and `preview_id`. If the proposal changes or a reply is ambiguous, show
+the current preview and ask again. Do not claim anything is saved before verification.
+After a verified save,
 report the returned next review date and continue with the next due item, if any.
 If saving fails, stay on this attempt and report the failure.
 

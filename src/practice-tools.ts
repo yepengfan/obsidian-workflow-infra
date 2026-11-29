@@ -6,7 +6,6 @@ import { readToolSecurity, writeToolSecurity, type McpSkill, type SkillContext }
 import type { Settings } from './config.js';
 import { addReviewSchema, designPreflightSchema, domainSchema, finishRoundSchema, listReviewsSchema, Practice, recordReviewSchema, revisionSchema, slugSchema } from './practice.js';
 import { canvasToolMetadata, registerCanvasWidget } from './practice-canvas-widget.js';
-import { registerVerdictWidget, verdictToolMetadata } from './practice-verdict-widget.js';
 import { conceptIdSchema } from './practice-schema.js';
 import { designSessionSchema } from './design-session.js';
 import { blockTemplateSchema } from './sd-blocks.js';
@@ -51,10 +50,8 @@ export function registerPracticeTools(server: McpServer, practice: Practice, set
     description: 'Draft a fresh SD Blocks review canvas for one attempt, showing the block and the neutral scenario, and open it as an interactive practice canvas. Use Review canvas to share edits. Does not save: save with practice_save_canvas at the returned path with a null revision after confirmation. Never open earlier review canvases of the block before the attempt ends.',
     inputSchema: blockTemplateSchema }, input => result(() => practice.blockTemplate(input)));
   if (!settings.practice.writesEnabled) return;
-  registerVerdictWidget(server);
   server.registerTool('practice_confirm_verdict', { ...readSecurity, outputSchema,
-    _meta: { ...readSecurity._meta, ...verdictToolMetadata },
-    description: 'Preview the Algorithm save and offer one primary confirmation. Set accepted_reported only when the learner already reported Accepted for this exact submission. Supply a brief summary and the complete proposed record. Presenting the card neither confirms nor writes anything. Wait for the learner response for this exact attempt before saving.',
+    description: 'Prepare a read-only Algorithm save preview for native conversation. Present the proposed record once and await explicit confirmation of this exact preview before saving. Set accepted_reported only for a learner-reported Accepted on this submission. When false, ask for the judge verdict in the preview reply: saving the conditional record requires both an explicit Accepted verdict and consent to save. A bare save confirmation, another verdict or no verdict does not authorize that write.',
     inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), accepted_reported: z.boolean().default(false), summary: z.string().trim().min(1).max(500).optional(), preview: z.string().trim().min(1).max(16000) }) },
   input => result(async () => ({ ...input, preview_id: createHash('sha256').update(JSON.stringify([input.summary, input.preview, input.accepted_reported])).digest('hex') })));
   const writeSecurity = writeToolSecurity(settings);
