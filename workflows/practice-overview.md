@@ -46,8 +46,10 @@ or due-review handoff. A declined reminder is not repeated during this entry.
   partial and name the missing coverage. Do not claim complete order, that
   there are no due reviews, or that all domains have been checked. Offer retry
   or an explicit narrower-domain choice.
-- When there is due work, ask which item or domain to start with and wait. Do
-  not automatically begin the first or oldest item. A selected item identifies
+- When there is due work, offer native one-click choices for the available domains
+  and listed items, including a way to show more when the list is shortened. Do not
+  end with only a table and a request to type a name when native actions are available.
+  Wait for selection; do not automatically begin the first or oldest item. A selected item identifies
   its persisted domain; verify its active state and resolve mismatches first.
   Call `practice` with that domain to load its instructions and live guard.
   Keep the generic-entry handoff policy below through that domain call.
