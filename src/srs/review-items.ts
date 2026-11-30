@@ -35,7 +35,7 @@ export interface NewReview<Domain extends string> {
 
 /** One ended attempt, judged against every pass criterion of its module. */
 export interface RecordedAttempt {
-  id: string; revision: string; attempt_id: string; reflection: string; completed_on: string;
+  id: string; revision: string; attempt_id: string; reflection?: string; completed_on: string;
   criteria: readonly CriterionResult[]; submission?: string; observations?: string;
   /** Records the item's first attempt as a placement; see `nextSchedule`. */
   placement?: boolean;

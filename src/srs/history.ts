@@ -37,14 +37,14 @@ const PLACEMENT = 'Placement · ';
  * criteria and before any learner text.
  */
 export function renderEntry(input: { date: string; round: number; passed: boolean; nextReview: string | null; criteria: readonly CriterionResult[];
-  reflection: string; submission?: string; observations?: string; placement?: boolean; details?: string }) {
+  reflection?: string; submission?: string; observations?: string; placement?: boolean; details?: string }) {
   let entry = `\n\n### ${input.date} · Round ${input.round}\n\n**${input.passed ? 'Passed' : 'Failed'}** · ${input.placement ? PLACEMENT : ''}${input.nextReview === null ? 'Archived' : `Next review ${input.nextReview}`}\n\n`;
   entry += '#### Pass criteria\n\n' + input.criteria.map(item => `- ${item.met ? 'Met' : 'Not met'} \`${item.id}\`: ${oneLine(item.evidence)}`).join('\n') + '\n';
   if (input.details) {
     if (!/^#### [^\n]+\n/u.test(input.details)) throw new PracticeError('invalid_history_details');
     entry += `\n${input.details.trimEnd()}\n`;
   }
-  entry += `\n#### My reflection\n\n${input.reflection}\n`;
+  if (input.reflection !== undefined) entry += `\n#### My reflection\n\n${input.reflection}\n`;
   if (input.submission) entry += `\n#### Submission\n\n${input.submission}\n`;
   if (input.observations) entry += `\n#### Feedback\n\n${input.observations}\n`;
   return entry;

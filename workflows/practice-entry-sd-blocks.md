@@ -23,7 +23,7 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `time_limits["sd-blocks"]` as a one-time check-in: the learner may finish,
   but the attempt then fails `within_time_limit`. Missing timing is unknown
   elapsed time.
-- After the debrief, reflection and explicit confirmation, save the reviewed
+- After the debrief, optional reflection and explicit save confirmation, save the reviewed
   canvas with `practice_save_canvas` at the template's path, `revision: null`,
   using the snapshot receipt or the exact reviewed scene when staging failed.
   Then call `practice_finish_round` once, with `points` and, for a placement,
