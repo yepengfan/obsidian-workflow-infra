@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Block, BlockMap } from './block-map.js';
+import layout from '../config/practice-canvas.json' with { type: 'json' };
 import { textCanvas } from './design-canvas.js';
 import { PracticeError } from './errors.js';
 import { practiceDomains } from './practice-domains.js';
@@ -117,5 +118,5 @@ export const blockTemplateSchema = z.strictObject({
 export function blockReviewCanvas(block: Block, input: z.infer<typeof blockTemplateSchema>, day: string) {
   const { attempt_id, scenario } = blockTemplateSchema.parse(input);
   const path = `${practiceDomains['sd-blocks'].root}Reviews/${block.id}/${day}-${attempt_id}.excalidraw.md`;
-  return { saved: false, canvas: { path, drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template', 1700) } };
+  return { saved: false, canvas: { path, drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template', layout.sdBlocksTextWidth) } };
 }

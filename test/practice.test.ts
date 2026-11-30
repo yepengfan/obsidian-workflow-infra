@@ -1639,6 +1639,18 @@ describe('SD Blocks', () => {
     expect(store.writes).toEqual([]);
   });
 
+  it('lays out long block scenarios at the configured width without changing their source', async () => {
+    const { practice } = setup();
+    const scenario = 'Read the next request. '.repeat(20) + 'x'.repeat(200);
+    const { canvas } = await practice.blockTemplate({ block: 'redis', attempt_id: 'wrap-test', scenario });
+    const field = canvas.drawing.elements[1]!;
+    const rows = field.text.split('\n');
+    expect(field.originalText).toBe(`Scenario\n${scenario}`);
+    expect(rows.length).toBeGreaterThan(2);
+    expect(rows.every(row => row.length * field.fontSize <= field.width)).toBe(true);
+    expect(field.height).toBe(rows.length * field.fontSize * field.lineHeight);
+  });
+
   it('drafts and saves one canvas per review under its block folder only', async () => {
     const { store, practice } = setup();
     const draft = await practice.blockTemplate({ block: 'redis', attempt_id: 'block-9', scenario: 'A flash sale reads one product page.\nDraw the read path.' });
