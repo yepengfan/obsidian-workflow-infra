@@ -1644,6 +1644,7 @@ describe('SD Blocks', () => {
     const draft = await practice.blockTemplate({ block: 'redis', attempt_id: 'block-9', scenario: 'A flash sale reads one product page.\nDraw the read path.' });
     const path = 'Learning/Practice/System-Design/Blocks/Reviews/redis/2026-11-14-block-9.excalidraw.md';
     expect(draft).toMatchObject({ saved: false, canvas: { path } });
+    for (const field of draft.canvas.drawing.elements) expect(field).toMatchObject({ width: 1700, autoResize: false });
     expect(draft.canvas.drawing.elements.map(element => element.text)).toEqual(['Block review: Redis', 'Scenario\nA flash sale reads one product page.\nDraw the read path.']);
     expect(store.writes).toEqual([]);
     expect(await practice.saveCanvas(path, { scene: draft.canvas.drawing }, null)).toMatchObject({ path, verified: true });

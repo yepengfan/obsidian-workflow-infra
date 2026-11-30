@@ -117,5 +117,5 @@ export const blockTemplateSchema = z.strictObject({
 export function blockReviewCanvas(block: Block, input: z.infer<typeof blockTemplateSchema>, day: string) {
   const { attempt_id, scenario } = blockTemplateSchema.parse(input);
   const path = `${practiceDomains['sd-blocks'].root}Reviews/${block.id}/${day}-${attempt_id}.excalidraw.md`;
-  return { saved: false, canvas: { path, drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template') } };
+  return { saved: false, canvas: { path, drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template', 1700) } };
 }
