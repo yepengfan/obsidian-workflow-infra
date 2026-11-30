@@ -70,11 +70,11 @@ shell/file/script steps and automatic writes in the upstream skill.
   an existing schedule merely because progress was saved or the day ended.
   Resume the selected session's saved progress on a later day. A paused attempt
   is not a failed attempt. Record a judgment only after the attempt actually
-  ends, reflection is collected and saving is explicitly confirmed. Set
+  ends, reflection is supplied or skipped and saving is explicitly confirmed. Set
   `completed_on` to the local date the round ended, even if confirmation and
   saving happen later. A paused existing review retains its due date until an
   ended round is recorded.
-- After assessment and reflection, confirm pattern classification, preview each
+- After assessment and the optional reflection, confirm pattern classification, preview each
   Pattern/Insight/Log edit, then save using practice note tools. Preserve existing
   daily entries and metadata. Save Insights only when supported by actual learning
   evidence. Core Concepts, Key Technologies, Design Patterns, templates, indexes

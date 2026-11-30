@@ -57,8 +57,8 @@ export function renderPoints(points: readonly BlockPointResult[]) {
 /** The points one entry examined, read only from its own Points section, before any learner text. */
 function entryPoints(entry: HistoryEntry) {
   const start = entry.text.indexOf(`\n${HEADING}\n`);
-  const reflection = entry.text.indexOf('\n#### My reflection\n');
-  if (start < 0 || (reflection >= 0 && reflection < start)) return [];
+  const learnerText = entry.text.search(/^#### (?:My reflection|Submission|Feedback)$/mu);
+  if (start < 0 || (learnerText >= 0 && learnerText < start)) return [];
   const rest = entry.text.slice(start + HEADING.length + 2);
   const end = rest.search(/^#{1,4} /mu);
   return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^- (mastered|partial|weak) `([a-z0-9-]+)`: /gmu)]

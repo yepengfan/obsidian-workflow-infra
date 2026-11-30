@@ -967,7 +967,7 @@ it.each(['practice_record_review', 'practice_finish_round'])('executes the share
       day = step.date;
       const attempt = { attempt_id: step.attempt_id, criteria: reviewAttempts.criteria.map(id =>
         ({ id, met: !step.unmet.includes(id), evidence: step.unmet.includes(id) ? `Missed ${id}.` : `Observed ${id}.` })),
-        completed_on: day, reflection: 'My actual reflection.',
+        completed_on: day, ...(step.attempt_id === 'r1' ? {} : { reflection: 'My actual reflection.' }),
         ...(name === 'practice_finish_round' && step.attempt_id === 'r1' ? { concept_observations: [{
           observation_id: 'sample-cache', concept_id: 'cache.expiry', performance: 'weak',
           summary: 'Left the cache unbounded.', anchor: 'Assessment' }] } : {}),
@@ -1018,6 +1018,8 @@ it.each(['practice_record_review', 'practice_finish_round'])('executes the share
     expect(await practice.reviews({ domain: 'system-design' })).toMatchObject({ overdue: [], today: [], upcoming: [], unstarted: [] });
     await expect(practice.review(designRequest.id)).rejects.toThrow('review_archived');
     const history = parseHistory(parseFrontmatter(store.files.get(items + designRequest.id + '.md')!)!.body);
+    expect(history[0]!.text).not.toContain('#### My reflection');
+    expect(history[1]!.text).toContain('#### My reflection\n\nMy actual reflection.');
     expect(history.map(entry => [entry.date, entry.passed, entry.unmet])).toEqual(reviewAttempts.attempts.map(step => [step.date, !step.unmet.length, step.unmet]));
   } finally { await client.close(); }
 });

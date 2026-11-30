@@ -28,7 +28,12 @@ answers, such as code and reflections, free-form. A selection authorizes only th
 named action, not an unrelated save.
 
 Use neutral prompts until the independent submission ends. Keep learner
-reflections verbatim. Preview and obtain explicit save confirmation before every
+reflections verbatim. For every ended practice round in every domain, invite an optional
+reflection: “Anything worth remembering, or skip?” Offer Skip as a native choice when
+available, while allowing free-form text. If already supplied or explicitly skipped for
+this round, do not ask again. A skip satisfies the reflection step in all domain workflows:
+omit `reflection` from the attempt, never invent a takeaway or save “skip” as learner text.
+Continue to the normal preview; skipping neither affects grading nor authorizes a save. Preview and obtain explicit save confirmation before every
 write call, including initialization, checkpoints and status transitions. A
 submission is not consent. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. Use `practice_create_note` / `practice_update_note`
 for approved practice notes. Do not toggle modules through note writes.

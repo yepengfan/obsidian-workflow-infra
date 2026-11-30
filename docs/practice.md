@@ -290,7 +290,9 @@ entry as recorded and verifies that a second pass changes nothing.
 The configured IANA timezone determines today; UTC does not silently replace
 the vault calendar. `completed_on` preserves the actual completion date on a
 later save. Future dates and dates preceding the last recorded review are
-rejected. Learner reflections are stored verbatim, separate from observations
+rejected. Always invite the learner to reflect or skip. On skip, omit `reflection`;
+no reflection section is written and grading, scheduling and save confirmation are unchanged.
+Supplied reflections are stored verbatim, separate from observations
 and submitted work.
 
 ## Multi-day System Design practice
@@ -303,7 +305,7 @@ started date and resume its saved progress when the learner continues.
 
 Pausing or reaching the end of a day is not a failed attempt. Only an attempt
 that actually ended is judged. Use
-`practice_finish_round` after an ended attempt, learner reflection and confirmed
+`practice_finish_round` after an ended attempt, optional learner reflection and confirmed
 saving; it delegates scheduling to the same registration flow as
 `practice_record_review`. A paused existing review may remain due or
 overdue until that recording succeeds.

@@ -30,12 +30,12 @@ ordered by next review date then ID. Use
 local CLI operations with the corresponding MCP tools. Present a neutral prompt
 using `practice_review` before the independent attempt. Request feedback/history
 only after the attempt ends. Do not open a prior System Design canvas or solution
-before an independent review ends. Collect the learner's own reflection and show
+before an independent review ends. Invite the learner to reflect or skip, then show
 the proposed save before asking for explicit confirmation. Keep a stable attempt
 ID and actual completion date across retries.
 
 After a saved round, refresh the queue and continue to the next due item.
-Paused attempts and pending reflections stay on the current item. With writes
+Paused attempts stay on the current item. An explicit reflection skip is not a pause. With writes
 disabled, explain that the round is unsaved and keep its draft in chat; do not
 pretend the persisted queue advanced. Honor a request to continue without saving.
 
@@ -47,6 +47,6 @@ Otherwise ask for a new problem;
 do not reuse the last reviewed problem or resume an unrelated WIP session.
 The domain workflow owns guidance and assessment. Register a review item if
 needed using `.agents/skills/practice-review-add/SKILL.md` with
-`domain: {{domain}}`, then collect a reflection and confirm any save. Use the
+`domain: {{domain}}`, then offer the optional reflection and confirm any save. Use the
 packaged domain templates for pattern cards and daily logs. Respect requests to
 pause, stop, or continue an existing attempt.

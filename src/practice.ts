@@ -34,7 +34,7 @@ export const addReviewSchema = z.strictObject({ id: slugSchema, domain: domainSc
   source: text.optional(), review_focus: text.optional(), concept_ids: z.array(conceptIdSchema).max(50).optional() });
 export const recordReviewSchema = z.strictObject({ id: slugSchema, revision: revisionSchema,
   attempt_id: attemptIdSchema,
-  criteria: z.array(criterionResultSchema).min(1).max(20), reflection: requiredText,
+  criteria: z.array(criterionResultSchema).min(1).max(20), reflection: requiredText.optional(),
   completed_on: dateSchema, submission: text.optional(), observations: text.optional(),
   concept_observations: z.array(conceptObservationSchema).max(20).optional(),
   points: z.array(blockPointResultSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional() });
