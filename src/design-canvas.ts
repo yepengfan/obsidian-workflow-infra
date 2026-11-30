@@ -1,3 +1,4 @@
+import layout from '../config/practice-canvas.json' with { type: 'json' };
 import LZString from 'lz-string';
 import { z } from 'zod';
 import { OperationError } from './errors.js';
@@ -74,21 +75,38 @@ export function writeDesignCanvas(previous: string | undefined, scene: ReturnTyp
   return updated + drawing(block[1]!) + previous.slice(block.index + block[0].length);
 }
 
+// The server has no font metrics. Budget one em per glyph on fixed fields,
+// preferring word boundaries but allowing long unbroken tokens to wrap.
+function wrapFixedText(source: string, columns: number) {
+  return source.split('\n').map(line => {
+    const chars = Array.from(line);
+    const rows: string[] = [];
+    while (chars.length > columns) {
+      const space = chars.slice(0, columns + 1).lastIndexOf(' ');
+      const count = space > 0 ? space : columns;
+      rows.push(chars.splice(0, count).join(''));
+      if (space > 0) chars.shift();
+    }
+    return [...rows, chars.join('')].join('\n');
+  }).join('\n');
+}
+
 /** A native Excalidraw scene of stacked text sections, as the practice canvas opens it. */
-export function textCanvas(sections: readonly string[], idPrefix: string) {
-  const fontSize = 20;
+export function textCanvas(sections: readonly string[], idPrefix: string, fixedWidth?: number) {
+  const { fontSize, fontFamily, lineHeight } = layout;
   let y = 0;
-  const elements = sections.map((text, i) => {
-    const height = text.split('\n').length * fontSize * 1.25;
-    const element = { id: `${idPrefix}-${i}`, type: 'text', x: 100, y,
-      width: Math.max(500, ...text.split('\n').map(line => line.length * fontSize * 0.7)), height, angle: 0,
+  const elements = sections.map((originalText, i) => {
+    const text = fixedWidth === undefined ? originalText : wrapFixedText(originalText, Math.max(1, Math.floor(fixedWidth / fontSize)));
+    const height = text.split('\n').length * fontSize * lineHeight;
+    const element = { id: `${idPrefix}-${i}`, type: 'text', x: layout.leftMargin, y,
+      width: fixedWidth ?? Math.max(layout.minimumAutoWidth, ...text.split('\n').map(line => line.length * fontSize * layout.estimatedGlyphWidthEm)), height, angle: 0,
       strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2,
       strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null,
       index: `a${i.toString(36)}`, roundness: null, seed: i + 1, version: 1,
       versionNonce: i + 1, isDeleted: false, boundElements: null, updated: 0, link: null, locked: false,
-      text, fontSize, fontFamily: 5, textAlign: 'left', verticalAlign: 'top', containerId: null,
-      originalText: text, autoResize: true, lineHeight: 1.25 };
-    y += height + 120;
+      text, fontSize, fontFamily, textAlign: 'left', verticalAlign: 'top', containerId: null,
+      originalText, autoResize: fixedWidth === undefined, lineHeight };
+    y += height + layout.sectionGap;
     return element;
   });
   return { type: 'excalidraw', version: 2, source: 'https://github.com/zsviczian/obsidian-excalidraw-plugin',
