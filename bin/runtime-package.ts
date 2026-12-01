@@ -18,7 +18,7 @@ export async function buildRuntime(outputDirectory: string, sourceSha = 'local')
   const entries = { index: '../src/runtime.ts', indexer: '../src/indexer-runtime.ts' };
   const result = await build({ entryPoints: Object.fromEntries(Object.entries(entries).map(([name, source]) => [name, fileURLToPath(new URL(source, import.meta.url))])),
     bundle: true, outdir: '/bundle', outExtension: { '.js': '.mjs' },
-    platform: 'node', target: 'node22', format: 'esm', write: false, minify: true, legalComments: 'inline',
+    platform: 'node', target: 'node24', format: 'esm', write: false, minify: true, legalComments: 'inline',
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' } });
   const files = Object.fromEntries(result.outputFiles.map(file => [path.basename(file.path), file.contents]));
   if (Object.keys(files).sort().join() !== 'index.mjs,indexer.mjs') throw Error('Expected the runtime and indexer bundles');

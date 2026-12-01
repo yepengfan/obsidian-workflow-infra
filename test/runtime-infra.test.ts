@@ -46,7 +46,7 @@ it.each([false, true])('synthesizes the protected runtime with callback enabled:
   template.resourceCountIs('AWS::Lambda::Function', 2); template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
   const resources = template.toJSON().Resources;
   const readScope = { 'Fn::Join': ['', [{ Ref: 'NotesResourceServer' }, '/read']] };
-  expect(resources.McpFunction.Properties).toMatchObject({ FunctionName: deployment.functionName, Runtime: 'nodejs22.x', Handler: 'index.handler', Timeout: 10,
+  expect(resources.McpFunction.Properties).toMatchObject({ FunctionName: deployment.functionName, Runtime: 'nodejs24.x', Handler: 'index.handler', Timeout: 10,
     Code: { S3Bucket: { Ref: 'CodeArtifacts' }, S3Key: code.key },
     Environment: { Variables: { NOTE_BUCKET: aws.buckets.vault.name, NOTE_PREFIX: '', OAUTH_CLIENT_IDS: { 'Fn::Join': ['', ['["', { Ref: 'ChatGptClient' }, '"]']] }, OAUTH_SCOPE: readScope } } });
   expect(resources.NotesResourceServer.Properties.Identifier).toEqual(resources.McpFunction.Properties.Environment.Variables.MCP_RESOURCE);
