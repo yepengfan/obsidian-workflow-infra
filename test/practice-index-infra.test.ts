@@ -58,7 +58,7 @@ it('retries through a dead-letter queue with SQS-managed encryption', () => {
 it('runs the shared code artifact as the indexer with its own role and 30-day logs', () => {
   const resources = synth();
   expect(resources.IndexerFunction.Properties).toMatchObject({ FunctionName: INDEX_RESOURCES.functionName, Handler: 'indexer.handler',
-    Runtime: 'nodejs22.x', Timeout: 120, Code: { S3Bucket: { Ref: 'CodeArtifacts' }, S3Key: code.key },
+    Runtime: 'nodejs24.x', Timeout: 120, Code: { S3Bucket: { Ref: 'CodeArtifacts' }, S3Key: code.key },
     Role: { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, `:iam::${aws.account}:role/obsidian-mcp-indexer`]] } });
   expect(resources.IndexerFunction.Properties).not.toHaveProperty('ReservedConcurrentExecutions');
   expect(resources.IndexerLogs.Properties).toEqual({ LogGroupName: '/aws/lambda/obsidian-mcp-indexer', RetentionInDays: 30 });

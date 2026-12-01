@@ -56,7 +56,7 @@ export function addPracticeIndex(scope: Construct, source: IndexSource) {
     Condition: { ArnEquals: { 'aws:SourceArn': changes.attrArn } } }] } });
   const logs = new CfnLogGroup(scope, 'IndexerLogs', { logGroupName: `/aws/lambda/${INDEX_RESOURCES.functionName}`, retentionInDays: INDEX_RESOURCES.logDays });
   const indexer = new CfnFunction(scope, 'IndexerFunction', { functionName: INDEX_RESOURCES.functionName,
-    runtime: 'nodejs22.x', handler: 'indexer.handler', architectures: ['x86_64'], memorySize: 256, timeout: timeoutSeconds,
+    runtime: 'nodejs24.x', handler: 'indexer.handler', architectures: ['x86_64'], memorySize: 256, timeout: timeoutSeconds,
     role: `arn:${stack.partition}:iam::${stack.account}:role/${INDEX_RESOURCES.roleName}`,
     // No reserved concurrency: one FIFO message group already serializes writes,
     // and overlapping reconciles only queue duplicate, idempotent requests.

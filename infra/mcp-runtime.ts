@@ -77,7 +77,7 @@ export function addMcpRuntime(scope: Construct, deployment: McpDeploymentConfig,
   const logs = new CfnLogGroup(scope, 'RuntimeLogs', { logGroupName: `/aws/lambda/${deployment.functionName}`, retentionInDays: logDays });
   logs.overrideLogicalId('RuntimeLogs');
   const runtime = new CfnFunction(scope, 'McpFunction', { functionName: deployment.functionName,
-    runtime: 'nodejs22.x', handler: 'index.handler', architectures: ['x86_64'], memorySize: 512, timeout: 10,
+    runtime: 'nodejs24.x', handler: 'index.handler', architectures: ['x86_64'], memorySize: 512, timeout: 10,
     role: `arn:${stack.partition}:iam::${stack.account}:role/${deployment.runtimeRoleName}`, reservedConcurrentExecutions: requestBurstCapacity,
     code: { s3Bucket: bucket.ref, s3Key: application.code.key },
     environment: { variables: {
