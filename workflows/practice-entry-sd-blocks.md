@@ -27,9 +27,25 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `time_limits["sd-blocks"]` as a one-time check-in: the learner may finish,
   but the attempt then fails `within_time_limit`. Missing timing is unknown
   elapsed time.
-- After the debrief, optional reflection and explicit save confirmation, save the reviewed
+- After reflection is supplied or skipped, show the **full proposed save in chat** before
+  requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
+  gap, say what the learner demonstrated and what to do differently next time. Distinguish
+  graded gaps from extra advice; do not invent gaps. These are the attempt's `observations`:
+  show them once and save the same text, separate from the learner's verbatim reflection.
+- Follow with **Proposed record — nothing saved yet**. Show the canvas path, its source
+  and contents, the item and attempt details, completion date, placement if applicable,
+  scenario, point results and evidence, criteria and evidence, any supplied reflection,
+  and expected schedule. Do not hide the full preview behind another click. If only a
+  screenshot was received, say the original editable scene is unavailable. Do not pass
+  a reconstruction off as the original; show any proposed replacement for review first.
+- Only after displaying the preview, offer **Save both & continue** and **Request changes**
+  using a native choice tool when available, otherwise a short reply. Requesting changes
+  writes nothing: display the revised full preview and obtain fresh confirmation. Never
+  offer to save both if either artifact is unavailable; preview exactly the writes proposed.
+- After explicit confirmation, save the reviewed
   canvas with `practice_save_canvas` at the template's path, `revision: null`,
   using the snapshot receipt or the exact reviewed scene when staging failed.
   Then call `practice_finish_round` once, with `points` and, for a placement,
   `placement: true`. Report each save separately; a failed canvas save does not
-  block the record. Retry the record with the same attempt UUID and date.
+  block the confirmed record. Do not advance on partial success. Retry only the missing
+  write, retaining the original attempt UUID and date.
