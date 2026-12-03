@@ -24,14 +24,18 @@ resuming a session, retrying, continuing or stopping. Choose labels and layout t
 the conversation. If options exceed the client's limit, offer a short relevant set
 and a native way to see the rest. If native selection is unavailable, accept a short
 text reply to one concise question; do not invent action links or build a widget. Keep genuinely open-ended
-answers, such as code and reflections, free-form. A selection authorizes only the
+content, such as submitted code or the words of a reflection, free-form. A selection authorizes only the
 named action, not an unrelated save.
 
 Use neutral prompts until the independent submission ends. Keep learner
 reflections verbatim. For every ended practice round in every domain, invite an optional
-reflection: “Anything worth remembering, or skip?” Offer Skip as a native choice when
-available, while allowing free-form text. If already supplied or explicitly skipped for
-this round, do not ask again. A skip satisfies the reflection step in all domain workflows:
+reflection. Whether to reflect is a choice; only the reflection itself is free-form.
+If the learner already supplied or explicitly skipped it this round, do not ask again.
+Otherwise invoke the session's native choice tool with **Skip reflection** and
+**Add a reflection**. Do not end the debrief with only a prose question when that tool
+is available. Skip goes straight to the full save preview, not to a write. Accept the
+learner's own text directly if the picker allows it; otherwise invite free text after
+Add a reflection. Without a native tool, accept a reflection or “skip” in chat. A skip satisfies the reflection step in all domain workflows:
 omit `reflection` from the attempt, never invent a takeaway or save “skip” as learner text.
 Continue to the normal preview; skipping neither affects grading nor authorizes a save. Preview and obtain explicit save confirmation before every
 write call, including initialization, checkpoints and status transitions. A
