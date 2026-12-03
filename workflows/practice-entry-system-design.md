@@ -14,6 +14,10 @@ shell/file/script steps and automatic writes in the upstream skill.
   catalog page at a time. Filter metadata folder names before opening relevant
   sessions. Never recursively scan the vault or read every solution automatically.
   If discovery is incomplete, report it; do not claim there are no WIP sessions.
+- When moving from teaching or feedback to a new or resumed canvas, deliver the
+  coaching in chat, ask if the learner is ready to draw, and end the turn. Wait for
+  their later affirmative reply before opening the canvas. If they directly request
+  opening or resuming and no feedback is pending, do not ask again.
 - To resume a selected session, list its folder and read its progress.md, then
   call `practice_design_canvas` with the actual catalog-returned canvas path.
   It returns the saved drawing, including legacy compressed-json, without host
