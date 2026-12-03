@@ -41,8 +41,12 @@ These rules replace local file steps in the upstream SD Blocks skill.
 - Only after displaying the preview, offer **Save both & continue** and **Request changes**
   using a native choice tool when available, otherwise a short reply. Requesting changes
   writes nothing: display the revised full preview and obtain fresh confirmation. Never
-  offer to save both if either artifact is unavailable; preview exactly the writes proposed.
-- After explicit confirmation, save the reviewed
+  offer to save both if either artifact is unavailable. If the canvas is unavailable or
+  the learner declines a replacement, show the full record-only preview, explicitly say
+  no canvas will be written, and offer **Save record & continue** or **Request changes**.
+  On record-only confirmation, skip `practice_save_canvas` and call `practice_finish_round`
+  with the previewed attempt. A successful record-only save completes that closeout.
+- When both writes are confirmed, save the reviewed
   canvas with `practice_save_canvas` at the template's path, `revision: null`,
   using the snapshot receipt or the exact reviewed scene when staging failed.
   Then call `practice_finish_round` once, with `points` and, for a placement,
