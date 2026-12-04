@@ -402,10 +402,10 @@ include the submitted timing records in a `canvas_reviews` frontmatter list.
 Preserve existing entries and deduplicate by startedAt and reviewNumber.
 Keep timing separate from the learner's drawing and assessment.
 
-Review canvas requests immediate submission to the active chat. The message
-carries the review prompt and a labeled Practice canvas attachment together.
-On hosts that support text context updates, the widget also shares the same
-snapshot for the next turn. If the composer cannot submit or the reply stream
+Review canvas requests immediate submission to the active chat. On hosts that
+support text context updates, it publishes the reviewed drawing and timing first,
+then sends one short plain-text request. A failed context update does not start a
+chat turn. Other hosts receive the review prompt and labeled canvas attachment together. If the composer cannot submit or the reply stream
 fails after submission, say or type “Review my canvas” when the widget shows
 that option. The follow-up uses the original snapshot and timer reading.
 The attachment includes the native Excalidraw export in `scene`, including
