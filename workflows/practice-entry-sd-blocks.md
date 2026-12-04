@@ -45,12 +45,15 @@ These rules replace local file steps in the upstream SD Blocks skill.
   itself is not substantive help. If the coach supplied the answer, don't count its
   repetition as independent evidence. Explain any remaining core gap, not new
   requirements first introduced in the debrief. Do not reopen points already answered.
-- If time runs out or the learner stops before a point can be assessed, identify it
-  separately as **Not assessed** in the debrief and observations. Omit it from the
-  graded `points` list, the `points_answered` judgment and the list of learning gaps.
-  Do not invent a fourth point result. If no point could be assessed, there is no
-  grade to register: report the round as ungraded and do not advance its schedule.
-- After reflection is supplied or skipped, show the **full proposed save in chat** before
+- If ANY selected point is still **Not assessed** when the learner stops, debrief
+  the assessed evidence and list outstanding questions separately from learning gaps.
+  This is an ungraded closeout, even if every assessed point was mastered. Invite
+  optional reflection; do not offer a graded record, call `practice_finish_round`
+  or change the schedule. A separately previewed and confirmed canvas-only save is
+  still possible. End here; the graded closeout below does not apply.
+- For a fully assessed round include all selected points and every configured criterion,
+  including `points_answered` (met exactly when all graded points are mastered).
+  After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
   graded gaps from extra advice; do not invent gaps. These are the attempt's `observations`:
