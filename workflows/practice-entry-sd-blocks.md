@@ -27,6 +27,21 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `time_limits["sd-blocks"]` as a one-time check-in: the learner may finish,
   but the attempt then fails `within_time_limit`. Missing timing is unknown
   elapsed time.
+- Grade the core decision or mechanism in each selected point against the scenario,
+  not every detail in the reference article. Credit an equivalent design and a sound
+  reason in the learner's own words. Extra terminology, precise timings and alternative
+  implementations are coaching notes, not deductions unless essential to this task.
+- Before the debrief, if a material gap would make a point `partial` or `weak`, give
+  one focused round of neutral prompts covering the outstanding gaps. For example:
+  “Trace the return path to a player. What happens if one update arrives late?” Ask
+  in chat and end the turn; wait for the learner to answer or decline. A generic
+  “anything else?” is not a prompt about a gap. Don't reveal point IDs or supply the
+  solution. Honor an explicit request to stop and the existing time-limit check-in.
+- Judge the drawing and the learner's follow-up together. A correct explanation or
+  self-correction after a neutral prompt earns full credit (`mastered`); the prompt
+  itself is not substantive help. If the coach supplied the answer, don't count its
+  repetition as independent evidence. Explain any remaining core gap, not new
+  requirements first introduced in the debrief. Do not reopen points already answered.
 - After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
