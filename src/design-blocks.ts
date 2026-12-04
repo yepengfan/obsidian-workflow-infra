@@ -20,16 +20,21 @@ type Criteria = readonly { id: string; met: boolean }[];
 
 /**
  * `core_blocks_partial`, when the module judges it, must be met exactly when
- * every required id has a learner observation in the round and none of them
- * is weak or uncovered. `idOf` reads the id an observation answers.
+ * every required id has assessed learner evidence in the round and none is weak.
+ * Uncovered is absence of evidence rather than a negative assessment. `idOf` reads the id an observation answers.
  */
 function checkCoreAnswered(required: readonly string[], idOf: (observation: Tagged) => string | undefined, criteria: Criteria, observations: readonly Tagged[]) {
   const criterion = criteria.find(item => item.id === 'core_blocks_partial');
   if (!criterion) return;
-  const answered = required.every(id => {
-    const own = observations.filter(observation => observation.learner && idOf(observation) === id);
-    return own.length > 0 && own.every(observation => observation.performance === 'mastered' || observation.performance === 'partial');
-  });
+  const coverage = required.map(id => observations.filter(observation => observation.learner &&
+    idOf(observation) === id && observation.performance !== 'uncovered'));
+  const weak = coverage.some(group => group.some(observation => observation.performance === 'weak'));
+  const complete = coverage.every(group => group.length > 0);
+  const answered = complete && !weak;
+  // Missing coverage alone cannot register a failure. Keep the evidence in the resumable session.
+  if (!criterion.met && !complete && !weak && criteria.every(item => item === criterion || item.met)) {
+    throw new PracticeError('core_assessment_incomplete');
+  }
   if (criterion.met !== answered) throw new PracticeError('core_blocks_mismatch');
 }
 

@@ -1784,6 +1784,7 @@ describe('block signals from System Design rounds', () => {
 
   it.each([
     { name: 'met with a weak concept', met: true, observations: [observe('lock', undefined, 'weak')], error: 'core_blocks_mismatch' },
+    { name: 'missing coverage alone cannot register a failure', met: false, observations: [], error: 'core_assessment_incomplete' },
     { name: 'met without an answer for a concept', met: true, observations: [], error: 'core_blocks_mismatch' },
     { name: 'unmet with every concept answered', met: false, observations: [observe('lock', undefined, 'partial')], error: 'core_blocks_mismatch' },
     { name: 'met with every concept answered', met: true, observations: [observe('lock', undefined, 'mastered'), observe('hint', undefined, 'weak', false)] },
@@ -1845,8 +1846,8 @@ describe('block signals from System Design rounds', () => {
     expect(parseFrontmatter(store.files.get(root + progress)!)!.metadata).not.toHaveProperty('confirmed_registration');
     practice.add = add;
     await expect(practice.finishRound({ topic: { ...designRequest, concept_ids: ['contention.queue'] }, progress_path: progress, attempt: {
-      criteria: criteria('system-design', ['core_blocks_partial']), attempt_id: 'race', reflection: 'r', completed_on: '2026-11-14',
-      concept_observations: [observe('lock', undefined, 'mastered')] } })).resolves.toMatchObject({ verified: true, review_count: 1 });
+      criteria: criteria('system-design'), attempt_id: 'race', reflection: 'r', completed_on: '2026-11-14',
+      concept_observations: [{ ...observe('lock', undefined, 'mastered'), concept_id: 'contention.queue' }] } })).resolves.toMatchObject({ verified: true, review_count: 1 });
   });
 
   it('lets only the finish that claims an unbound session register an item', async () => {

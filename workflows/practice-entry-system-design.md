@@ -93,6 +93,26 @@ shell/file/script steps and automatic writes in the upstream skill.
   drafted Blocks.md row is never written through MCP: give it to the learner to
   add.
 
+### Diagnose understanding before grading
+
+The purpose of the interview is to find actual knowledge gaps, not omissions in a
+first walkthrough. For an unclear in-scope choice, ask a neutral scenario question
+(e.g. “The client retries after a timeout. Trace what happens to the order.”), then
+wait. Probe further only while the distinction matters and the learner wishes to
+continue. Do not disclose the expected mechanism. Credit independent explanations,
+reasoned alternatives and self-corrections across canvas and conversation in full;
+record the final demonstrated understanding, not a provisional weak rating. An
+answer supplied by the coach is teaching, not independent evidence.
+
+Separate demonstrated gaps from **Not assessed**. For each gap name the question,
+the learner's evidence and the specific uncertainty to revisit. If required coverage
+alone is missing, neither pass nor fail: offer to checkpoint the evidence and unasked
+questions in the WIP progress note under the existing consent rules. Do not finish
+or register a review, change a due date or invent a separate failed criterion. On
+resume start with outstanding questions. If `core_assessment_incomplete` is returned,
+use this checkpoint path; do not say evidence was saved until the checkpoint succeeds.
+Other independently established unmet criteria still apply.
+
 ### System Design attempts
 
 Identify the topic by its stable review item ID. A first attempt at a new topic
