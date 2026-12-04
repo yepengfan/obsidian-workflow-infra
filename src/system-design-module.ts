@@ -111,11 +111,13 @@ export class SystemDesignModule implements PracticeModule {
     // The round's evidence as the session stores it; a standalone review has none, so its judgment is not checked.
     const evidence = attempt.concept_observations;
     // Without a problem row, the item's concepts are its core blocks; that check needs no map.
-    if (evidence && attempt.problem === undefined) checkCoreConcepts(attempt.concept_ids ?? [], attempt.criteria, evidence);
-    if (attempt.problem === undefined && !evidence?.some(observation => observation.block !== undefined)) return undefined;
+    if (attempt.problem === undefined) {
+      if (evidence?.some(observation => observation.block !== undefined)) checkObservationBlocks(await this.blockMap(), evidence);
+      if (evidence) checkCoreConcepts(attempt.concept_ids ?? [], attempt.criteria, evidence);
+      return undefined;
+    }
     const map = await this.blockMap();
     if (evidence) checkObservationBlocks(map, evidence);
-    if (attempt.problem === undefined) return undefined;
     if (!map.problems.some(problem => problem.id === attempt.problem)) throw new PracticeError('unknown_problem');
     if (evidence) checkCoreBlocks(map, attempt.problem, attempt.criteria, evidence);
     return undefined;

@@ -586,8 +586,10 @@ only the System Design module receives; the shared module ports stay read-only.
 - An attempt may name its `problem`, a row of the map's Problems table
   (`unknown_problem`). Then `core_blocks_partial`, when the module judges it,
   must be met exactly when every core block of that problem has at least one
-  learner observation tagged with it and all of them are `mastered` or
-  `partial` (`core_blocks_mismatch`). Without `problem`, the item's
+  assessed learner observation tagged with it and none is `weak` (`core_blocks_mismatch`).
+  `uncovered` is not assessed evidence. If missing coverage alone would cause a failure,
+  `core_assessment_incomplete` refuses registration: checkpoint the evidence and remaining
+  questions in the WIP session instead, without changing the schedule. Without `problem`, the item's
   `concept_ids` stand in for the core blocks: the same rule applies to the
   observations' `concept_id`, using the item's stored list, or the topic's when
   that is empty. An item without concepts has nothing to check. Other modules

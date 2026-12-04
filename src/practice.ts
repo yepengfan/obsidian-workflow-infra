@@ -195,7 +195,14 @@ export class Practice {
     const recorded = existing?.item.attempt_ids.includes(attempt.attempt_id) ?? false;
     // Module checks judge the round's evidence as the session will store it.
     let evidence: StoredObservation[] | undefined;
-    const check = (concepts: readonly string[]) => this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence });
+    const check = async (concepts: readonly string[]) => {
+      try { return await this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence }); }
+      catch (error) {
+        // An exact, already confirmed registration may predate the coverage rule.
+        if (session?.metadata.confirmed_registration && error instanceof PracticeError && error.code === 'core_assessment_incomplete') return undefined;
+        throw error;
+      }
+    };
     let session: { note: { revision: string }; metadata: Record<string, unknown>; body: string; tags: unknown[] } | undefined;
     if (progress_path) {
       if (topic.domain !== 'system-design' || validatePracticeWritePath(progress_path) !== topic.domain ||
@@ -443,10 +450,11 @@ export class Practice {
     const fields = (content: string) => {
       const metadata = parseFrontmatter(content)?.metadata ?? {};
       const tags = Array.isArray(metadata.tags) ? metadata.tags : [metadata.tags];
-      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id };
+      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id, completed: metadata.round_completed_on, confirmed: metadata.confirmed_registration };
     };
     const next = fields(after);
     const prior = before ? fields(before) : undefined;
+    if ((prior?.confirmed || next.confirmed) && !isDeepStrictEqual(prior, next)) throw new PracticeError('use_practice_finish_round');
     if (next.done && !prior?.done) throw new PracticeError('use_practice_finish_round');
     if (prior?.done && (!next.done || prior.round !== next.round || prior.topic !== next.topic)) throw new PracticeError('session_already_closed');
   }
