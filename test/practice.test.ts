@@ -1832,15 +1832,17 @@ describe('block signals from System Design rounds', () => {
   });
 
   it('can replay an exact registration confirmed before the coverage rule changed', async () => {
-    const { practice } = setup();
+    const { practice, store } = setup();
     const progress = 'Learning/Practice/System-Design/Solutions/legacy-confirmed/progress.md';
     const topic = { ...designRequest, concept_ids: ['contention.lock'] };
     const attempt = { criteria: criteria('system-design', ['core_blocks_partial']), attempt_id: 'legacy-confirmed',
       completed_on: '2026-11-14', concept_observations: [] };
     await practice.add(topic);
-    await practice.createNote(progress, '---\n' + stringify({ topic: topic.title, tags: ['system-design/wip'],
+    const pending = '---\n' + stringify({ topic: topic.title, tags: ['system-design/wip'],
       round_id: attempt.attempt_id, review_item_id: topic.id, round_completed_on: attempt.completed_on,
-      confirmed_registration: { topic, attempt } }) + '---\n## Assessment\n');
+      confirmed_registration: { topic, attempt } }) + '---\n## Assessment\n';
+    await expect(practice.createNote(progress, pending)).rejects.toThrow('use_practice_finish_round');
+    store.files.set(root + progress, pending); // Server checkpoint left by an older deployment.
     await expect(practice.finishRound({ topic, attempt, progress_path: progress })).resolves.toMatchObject({ verified: true, review_count: 1 });
   });
 

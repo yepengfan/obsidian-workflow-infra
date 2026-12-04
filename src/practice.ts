@@ -195,7 +195,14 @@ export class Practice {
     const recorded = existing?.item.attempt_ids.includes(attempt.attempt_id) ?? false;
     // Module checks judge the round's evidence as the session will store it.
     let evidence: StoredObservation[] | undefined;
-    const check = (concepts: readonly string[]) => this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence });
+    const check = async (concepts: readonly string[]) => {
+      try { return await this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence }); }
+      catch (error) {
+        // An exact, already confirmed registration may predate the coverage rule.
+        if (session?.metadata.confirmed_registration && error instanceof PracticeError && error.code === 'core_assessment_incomplete') return undefined;
+        throw error;
+      }
+    };
     let session: { note: { revision: string }; metadata: Record<string, unknown>; body: string; tags: unknown[] } | undefined;
     if (progress_path) {
       if (topic.domain !== 'system-design' || validatePracticeWritePath(progress_path) !== topic.domain ||
@@ -221,10 +228,7 @@ export class Practice {
       evidence = mergeAttemptObservations(body, attempt.concept_observations ?? [], attempt.attempt_id, attempt.completed_on).attempt;
       session = { note, metadata, body, tags };
     }
-    // System Design has no record details from its attempt hook. An exact confirmed
-    // registration already passed that hook; replay it even if assessment policy changed.
-    const confirmedReplay = !!session?.metadata.confirmed_registration;
-    let details = recorded || confirmedReplay ? undefined : await check(concept_ids);
+    let details = recorded ? undefined : await check(concept_ids);
     // Claim an unconfirmed session before registering anything: the conditional write is the session's lock,
     // so of two finishes racing on it only one registers an item. A claim without confirmed_registration
     // still accepts a corrected retry of the same round.
@@ -242,7 +246,7 @@ export class Practice {
     }
     // A concurrent first finish may have stored another concept list; judge against the stored one. This runs
     // before the registration is confirmed, so a refused judgment can be corrected and retried.
-    if (!confirmedReplay && !current.item.attempt_ids.includes(attempt.attempt_id) && !isDeepStrictEqual(current.item.concept_ids, concept_ids)) {
+    if (!current.item.attempt_ids.includes(attempt.attempt_id) && !isDeepStrictEqual(current.item.concept_ids, concept_ids)) {
       details = await check(current.item.concept_ids);
     }
     if (progress_path && unconfirmed && claimed) {
@@ -446,10 +450,11 @@ export class Practice {
     const fields = (content: string) => {
       const metadata = parseFrontmatter(content)?.metadata ?? {};
       const tags = Array.isArray(metadata.tags) ? metadata.tags : [metadata.tags];
-      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id };
+      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id, confirmed: metadata.confirmed_registration }; 
     };
     const next = fields(after);
     const prior = before ? fields(before) : undefined;
+    if (prior?.confirmed || next.confirmed) throw new PracticeError('use_practice_finish_round');
     if (next.done && !prior?.done) throw new PracticeError('use_practice_finish_round');
     if (prior?.done && (!next.done || prior.round !== next.round || prior.topic !== next.topic)) throw new PracticeError('session_already_closed');
   }
