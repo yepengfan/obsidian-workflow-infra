@@ -450,11 +450,11 @@ export class Practice {
     const fields = (content: string) => {
       const metadata = parseFrontmatter(content)?.metadata ?? {};
       const tags = Array.isArray(metadata.tags) ? metadata.tags : [metadata.tags];
-      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id, confirmed: metadata.confirmed_registration }; 
+      return { done: tags.includes('system-design/done'), round: metadata.round_id, topic: metadata.review_item_id, completed: metadata.round_completed_on, confirmed: metadata.confirmed_registration };
     };
     const next = fields(after);
     const prior = before ? fields(before) : undefined;
-    if (prior?.confirmed || next.confirmed) throw new PracticeError('use_practice_finish_round');
+    if ((prior?.confirmed || next.confirmed) && !isDeepStrictEqual(prior, next)) throw new PracticeError('use_practice_finish_round');
     if (next.done && !prior?.done) throw new PracticeError('use_practice_finish_round');
     if (prior?.done && (!next.done || prior.round !== next.round || prior.topic !== next.topic)) throw new PracticeError('session_already_closed');
   }
