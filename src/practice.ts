@@ -221,7 +221,10 @@ export class Practice {
       evidence = mergeAttemptObservations(body, attempt.concept_observations ?? [], attempt.attempt_id, attempt.completed_on).attempt;
       session = { note, metadata, body, tags };
     }
-    let details = recorded ? undefined : await check(concept_ids);
+    // System Design has no record details from its attempt hook. An exact confirmed
+    // registration already passed that hook; replay it even if assessment policy changed.
+    const confirmedReplay = !!session?.metadata.confirmed_registration;
+    let details = recorded || confirmedReplay ? undefined : await check(concept_ids);
     // Claim an unconfirmed session before registering anything: the conditional write is the session's lock,
     // so of two finishes racing on it only one registers an item. A claim without confirmed_registration
     // still accepts a corrected retry of the same round.
@@ -239,7 +242,7 @@ export class Practice {
     }
     // A concurrent first finish may have stored another concept list; judge against the stored one. This runs
     // before the registration is confirmed, so a refused judgment can be corrected and retried.
-    if (!current.item.attempt_ids.includes(attempt.attempt_id) && !isDeepStrictEqual(current.item.concept_ids, concept_ids)) {
+    if (!confirmedReplay && !current.item.attempt_ids.includes(attempt.attempt_id) && !isDeepStrictEqual(current.item.concept_ids, concept_ids)) {
       details = await check(current.item.concept_ids);
     }
     if (progress_path && unconfirmed && claimed) {
