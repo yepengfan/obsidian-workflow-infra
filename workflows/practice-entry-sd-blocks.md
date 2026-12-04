@@ -31,17 +31,25 @@ These rules replace local file steps in the upstream SD Blocks skill.
   not every detail in the reference article. Credit an equivalent design and a sound
   reason in the learner's own words. Extra terminology, precise timings and alternative
   implementations are coaching notes, not deductions unless essential to this task.
-- Before the debrief, if a material gap would make a point `partial` or `weak`, give
-  one focused round of neutral prompts covering the outstanding gaps. For example:
+- An omission on the first pass means “not yet assessed”, not “does not know”.
+  Follow-ups are part of the question. Before grading an unclear core point, probe
+  the specific uncertainty without naming the answer. For example:
   “Trace the return path to a player. What happens if one update arrives late?” Ask
   in chat and end the turn; wait for the learner to answer or decline. A generic
-  “anything else?” is not a prompt about a gap. Don't reveal point IDs or supply the
-  solution. Honor an explicit request to stop and the existing time-limit check-in.
+  “anything else?” is not a probe. If the reply is still ambiguous, narrow the
+  question rather than imposing a one-question cutoff. Stop probing when the evidence
+  establishes understanding or a specific misconception, or the learner says they
+  don't know. Honor a request to stop and the existing time-limit check-in.
 - Judge the drawing and the learner's follow-up together. A correct explanation or
   self-correction after a neutral prompt earns full credit (`mastered`); the prompt
   itself is not substantive help. If the coach supplied the answer, don't count its
   repetition as independent evidence. Explain any remaining core gap, not new
   requirements first introduced in the debrief. Do not reopen points already answered.
+- If time runs out or the learner stops before a point can be assessed, identify it
+  separately as **Not assessed** in the debrief and observations. Omit it from the
+  graded `points` list, the `points_answered` judgment and the list of learning gaps.
+  Do not invent a fourth point result. If no point could be assessed, there is no
+  grade to register: report the round as ungraded and do not advance its schedule.
 - After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
