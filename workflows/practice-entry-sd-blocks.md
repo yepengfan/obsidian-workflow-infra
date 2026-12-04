@@ -27,7 +27,33 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `time_limits["sd-blocks"]` as a one-time check-in: the learner may finish,
   but the attempt then fails `within_time_limit`. Missing timing is unknown
   elapsed time.
-- After reflection is supplied or skipped, show the **full proposed save in chat** before
+- Grade the core decision or mechanism in each selected point against the scenario,
+  not every detail in the reference article. Credit an equivalent design and a sound
+  reason in the learner's own words. Extra terminology, precise timings and alternative
+  implementations are coaching notes, not deductions unless essential to this task.
+- An omission on the first pass means “not yet assessed”, not “does not know”.
+  Follow-ups are part of the question. Before grading an unclear core point, probe
+  the specific uncertainty without naming the answer. For example:
+  “Trace the return path to a player. What happens if one update arrives late?” Ask
+  in chat and end the turn; wait for the learner to answer or decline. A generic
+  “anything else?” is not a probe. If the reply is still ambiguous, narrow the
+  question rather than imposing a one-question cutoff. Stop probing when the evidence
+  establishes understanding or a specific misconception, or the learner says they
+  don't know. Honor a request to stop and the existing time-limit check-in.
+- Judge the drawing and the learner's follow-up together. A correct explanation or
+  self-correction after a neutral prompt earns full credit (`mastered`); the prompt
+  itself is not substantive help. If the coach supplied the answer, don't count its
+  repetition as independent evidence. Explain any remaining core gap, not new
+  requirements first introduced in the debrief. Do not reopen points already answered.
+- If ANY selected point is still **Not assessed** when the learner stops, debrief
+  the assessed evidence and list outstanding questions separately from learning gaps.
+  This is an ungraded closeout, even if every assessed point was mastered. Invite
+  optional reflection; do not offer a graded record, call `practice_finish_round`
+  or change the schedule. A separately previewed and confirmed canvas-only save is
+  still possible. End here; the graded closeout below does not apply.
+- For a fully assessed round include all selected points and every configured criterion,
+  including `points_answered` (met exactly when all graded points are mastered).
+  After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
   graded gaps from extra advice; do not invent gaps. These are the attempt's `observations`:
