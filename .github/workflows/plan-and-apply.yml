@@ -16,12 +16,103 @@ concurrency:
   queue: max
   cancel-in-progress: false
 jobs:
-  plan:
+  check-deployment-source:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.id == github.repository_id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Verify the source and deployment environments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash bin/check-deployment-source.sh
+  check-deployment-trust:
+    needs: check-deployment-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production-plan
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      trust_status: ${{ steps.trust.outputs.trust_status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Read AWS session settings
+        id: config
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+        run: node_modules/.bin/tsx bin/github-session-settings.ts plan >> "$GITHUB_OUTPUT"
+      - name: Verify the source and deployment environments before AWS authentication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash bin/check-deployment-source.sh
+      - name: Sign in with read-only foundation and storage settings permissions
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ steps.config.outputs.roleArn }}
+          aws-region: ${{ steps.config.outputs.region }}
+          allowed-account-ids: ${{ steps.config.outputs.account }}
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          inline-session-policy: >-
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "cloudformation:GetTemplate",
+                  "Resource": "arn:aws:cloudformation:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:stack/ObsidianGitHubTrust/*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "ssm:GetParameter",
+                  "Resource": "arn:aws:ssm:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:parameter/obsidian-mcp/prod/storage"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "kms:Decrypt",
+                  "Resource": "arn:aws:kms:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:key/*",
+                  "Condition": {
+                    "StringEquals": {
+                      "kms:ViaService": "ssm.${{ steps.config.outputs.region }}.amazonaws.com",
+                      "kms:EncryptionContext:PARAMETER_ARN": "arn:aws:ssm:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:parameter/obsidian-mcp/prod/storage"
+                    }
+                  }
+                }
+              ]
+            }
+      - name: Restore pinned storage settings
+        run: bash bin/production-config.sh storage
+      - name: Compare the deployed and reviewed IAM foundation
+        id: trust
+        run: |
+          node_modules/.bin/cdk synth ObsidianGitHubTrust --app 'node_modules/.bin/tsx bin/github.ts' \
+            --no-lookups --output "$RUNNER_TEMP/trust" --quiet
+          bash bin/check-foundation.sh preflight "$RUNNER_TEMP/trust/ObsidianGitHubTrust.template.json"
+  plan:
+    needs: check-deployment-trust
+    if: needs.check-deployment-trust.outputs.trust_status == 'match'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production-plan
@@ -37,22 +128,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Reject an outdated or mismatched verified revision
+      - name: Verify the source and deployment environments before AWS authentication
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          [[ "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')" == "$SOURCE_SHA" ]]
-      - name: Require native approval protection before AWS authentication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/${GITHUB_REPOSITORY}/environments/production" > production-environment.json
-          if ! jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
-            'any(.protection_rules[]?; .type == "required_reviewers" and any(.reviewers[]?; .type == "User" and .reviewer.login == $owner))' production-environment.json; then
-            echo 'Configure the repository owner as a production Required reviewer before AWS authentication.' >&2
-            exit 1
-          fi
+        run: bash bin/check-deployment-source.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -112,22 +191,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Reject an outdated or mismatched verified revision
+      - name: Verify the source and deployment environments after approval
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          [[ "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')" == "$SOURCE_SHA" ]]
-      - name: Require native approval protection before AWS authentication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/${GITHUB_REPOSITORY}/environments/production" > production-environment.json
-          if ! jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
-            'any(.protection_rules[]?; .type == "required_reviewers" and any(.reviewers[]?; .type == "User" and .reviewer.login == $owner))' production-environment.json; then
-            echo 'Configure the repository owner as a production Required reviewer before AWS authentication.' >&2
-            exit 1
-          fi
+        run: bash bin/check-deployment-source.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc

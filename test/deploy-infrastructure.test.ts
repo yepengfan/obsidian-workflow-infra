@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 type Step = { name?: string; run?: string; uses?: string; with?: Record<string, unknown> };
-type Job = { needs?: string; if?: string; environment: string; permissions: Record<string, string>; steps: Step[] };
+type Job = { needs?: string; if?: string; environment?: string; permissions: Record<string, string>; steps: Step[] };
 const workflow = parse(fs.readFileSync('.github/workflows/plan-and-apply.yml', 'utf8')) as {
   name: string; on: { workflow_run: unknown }; jobs: Record<string, Job>;
 };
@@ -96,7 +96,14 @@ if('${tool}'==='gh') {
     if(fixture.mainError) process.exit(1);
     const count = calls.filter(c=>c.tool==='gh').length;
     console.log(fixture.advanceAfterFirst && count>1 ? 'b'.repeat(40) : (fixture.main ?? process.env.SOURCE_SHA));
-  } else respond(fixture.environment);
+  } else if(args[1].includes('/environments/')) {
+    const [name, endpoint] = args[1].split('/environments/')[1].split('/');
+    const approval = { type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { login: 'owner' } }] };
+    const environment = { deployment_branch_policy: { custom_branch_policies: true },
+      protection_rules: name === 'production' ? [approval] : [] };
+    respond(endpoint ? fixture.branches?.[name] ?? { total_count: 1, branch_policies: [{ name: 'main', type: 'branch' }] }
+      : fixture.environments?.[name] ?? environment);
+  } else process.exit(90);
   process.exit(0);
 }
 const target = (value('--stack-name') ?? value('--change-set-name') ?? '').includes('ObsidianMcp') || args.join(' ').includes('obsidian-mcp-') ? 'cognito' : 'storage';
@@ -104,6 +111,7 @@ const item=fixture[target];
 switch(args[1]) {
   case 'get-template': if(value('--stack-name')==='ObsidianGitHubTrust') {
     if(fixture.foundationError) { console.error(fixture.foundationError); process.exit(254); }
+    if('foundationResponse' in fixture) { console.log(fixture.foundationResponse); break; }
     const live=JSON.parse(fs.readFileSync('cdk.out/ObsidianGitHubTrust.template.json','utf8'));
     if(fixture.foundationUnapplied) live.Resources.PlanRolePolicy.Properties.PolicyDocument.Statement.pop();
     if(fixture.foundationParameters) delete live.Parameters;
@@ -134,7 +142,8 @@ switch(args[1]) {
       ACCOUNT: account, REGION: region, SOURCE_SHA: source,
       STORAGE_EXECUTION_ROLE: `arn:aws:iam::${account}:role/obsidian-workflow-storage-execution`,
       MCP_EXECUTION_ROLE: `arn:aws:iam::${account}:role/obsidian-mcp-execution`,
-      GITHUB_REPOSITORY_ID: '123', GITHUB_REPOSITORY: 'owner/repo', GITHUB_REPOSITORY_OWNER: 'owner', GITHUB_RUN_ID: '456', GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_REPOSITORY_ID: '123', GITHUB_REPOSITORY: 'owner/repo', GITHUB_REPOSITORY_OWNER: 'owner',
+      GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '456', GITHUB_RUN_ATTEMPT: '1',
       GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
     } });
     expect(result.error).toBeUndefined();
@@ -146,6 +155,7 @@ const planScript = `bash ${JSON.stringify(path.resolve('bin/plan-infrastructure.
 const applyScript = `bash ${JSON.stringify(path.resolve('bin/apply-infrastructure.sh'))}`;
 const executions = (calls: Call[]) => calls.filter(c => c.tool === 'aws' && c.args[1] === 'execute-change-set');
 const foundationScript = `bash ${JSON.stringify(path.resolve('bin/check-foundation.sh'))}`;
+const sourceScript = `bash ${JSON.stringify(path.resolve('bin/check-deployment-source.sh'))}`;
 
 describe('the IAM foundation check before the Plan', { timeout: 30_000 }, () => {
   const changeSets = (calls: Call[]) => calls.filter(c => c.args[1] === 'create-change-set' || c.args[1] === 'execute-change-set');
@@ -158,8 +168,9 @@ describe('the IAM foundation check before the Plan', { timeout: 30_000 }, () => 
     expect(workflow.jobs.apply!.steps.map(s => s.name)).not.toContain('Require the reviewed IAM foundation to be applied');
   });
   it.each([{}, { foundationAsText: true }])('passes when the deployed foundation matches, in any key order or encoding (%o)', fixture => {
-    const result = execute(foundationScript, fixture);
+    const result = execute(`${foundationScript} preflight`, fixture);
     expect(result.status, result.stderr).toBe(0);
+    expect(result.output).toBe('trust_status=match\n');
     expect(result.summary).toContain('the deployed ObsidianGitHubTrust matches this commit');
     expect(result.calls.filter(c => c.tool === 'aws').map(c => c.args)).toEqual([[
       'cloudformation', 'get-template', '--stack-name', 'ObsidianGitHubTrust', '--template-stage', 'Original', '--query', 'TemplateBody', '--output', 'json']]);
@@ -174,10 +185,38 @@ describe('the IAM foundation check before the Plan', { timeout: 30_000 }, () => 
     expect(result.summary).not.toContain(account);
     expect(changeSets(result.calls)).toEqual([]);
   });
-  it('fails closed when the deployed foundation cannot be read', () => {
-    const result = execute(foundationScript, { foundationError: 'An error occurred (AccessDenied) when calling the GetTemplate operation' });
+  it('skips only for a confirmed preflight mismatch and links to remediation for the source revision', () => {
+    const result = execute(`${foundationScript} preflight`, { foundationUnapplied: true });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.output).toBe('trust_status=stale\n');
+    expect(result.summary).toContain('## Deployment skipped');
+    expect(result.summary).toContain('PlanRolePolicy');
+    expect(result.summary).toContain(`https://github.com/owner/repo/blob/${source}/docs/github-actions.md#one-time-foundation-and-github-environment-setup`);
+    expect(result.summary).not.toContain(account);
+    expect(changeSets(result.calls)).toEqual([]);
+  });
+  it.each([
+    { foundationError: 'An error occurred (AccessDenied) when calling the GetTemplate operation' },
+    { foundationError: 'An error occurred (ValidationError): Stack with id ObsidianGitHubTrust does not exist' },
+    { foundationError: 'Network timeout' },
+    { foundationResponse: '' },
+    { foundationResponse: 'null' },
+    { foundationResponse: '{"Resources":{}}' },
+    { foundationResponse: '{"Resources":{"PlanRole":{}}}' },
+    { foundationResponse: '"Resources:\\n  PlanRole:"' },
+    { foundationResponse: 'invalid-json' },
+  ])('fails closed when preflight cannot establish trust (%o)', fixture => {
+    const result = execute(`${foundationScript} preflight`, fixture);
     expect(result.status).not.toBe(0);
-    expect(result.summary).not.toContain('matches this commit');
+    expect(result.output).toBe('');
+    expect(result.summary).toBe('');
+    expect(changeSets(result.calls)).toEqual([]);
+  });
+  it('fails closed when the expected template is unavailable', () => {
+    const result = execute(`${foundationScript} preflight absent.json`);
+    expect(result.status).not.toBe(0);
+    expect(result.output).toBe('');
+    expect(result.summary).toBe('');
     expect(changeSets(result.calls)).toEqual([]);
   });
 });
@@ -186,24 +225,70 @@ describe('one infrastructure plan and approval', { timeout: 30_000 }, () => {
   it('has one shared Plan and one native approval/apply for the whole infrastructure', () => {
     expect(workflow.name).toBe('plan and apply');
     expect(workflow.on.workflow_run).toEqual({ workflows: ['validate'], branches: ['main'], types: ['completed'] });
-    expect(Object.keys(workflow.jobs).sort()).toEqual(['apply', 'plan']);
+    expect(Object.keys(workflow.jobs)).toEqual(['check-deployment-source', 'check-deployment-trust', 'plan', 'apply']);
+    const [sourceCheck, trustCheck, plan] = ['check-deployment-source', 'check-deployment-trust', 'plan'].map(name => workflow.jobs[name]!);
+    expect(sourceCheck!.if).toBe("github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.id == github.repository_id");
+    expect(trustCheck!.needs).toBe('check-deployment-source');
+    expect(trustCheck!.environment).toBe('production-plan');
+    expect(plan!.needs).toBe('check-deployment-trust');
+    expect(plan!.if).toBe("needs.check-deployment-trust.outputs.trust_status == 'match'");
+    expect(plan!.environment).toBe('production-plan');
     expect(workflow.jobs.apply!.needs).toBe('plan');
     expect(workflow.jobs.apply!.environment).toBe('production');
     expect(workflow.jobs.apply!.if).toBe("needs.plan.outputs.has_changes == 'true'");
-    for (const job of Object.values(workflow.jobs)) {
-      expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
+    expect(sourceCheck!.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(sourceCheck!.environment).toBeUndefined();
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      if (name !== 'check-deployment-source') expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
       expect(job.steps.find(s => s.uses?.startsWith('actions/checkout@'))!.with).toEqual({ ref: '${{ github.event.workflow_run.head_sha }}', 'persist-credentials': false });
     }
     expect(workflow.jobs.plan!.steps.filter(s => s.run === 'npm run synth')).toHaveLength(1);
   });
-  it.each(['plan', 'apply'])('keeps stale-source and native-reviewer guards before authentication for %s', job => {
-    const revision = step(job, 'Reject an outdated or mismatched verified revision');
-    const approval = step(job, 'Require native approval protection before AWS authentication');
-    expect(execute(revision, { main: 'b'.repeat(40) }).status).not.toBe(0);
-    expect(execute(revision, { mainError: true }).status).not.toBe(0);
-    expect(execute(approval, { environment: { protection_rules: [] } }).status).not.toBe(0);
-    const result = execute(revision + '\n' + approval, { environment: { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { login: 'owner' } }] }] } });
+  it('limits the preflight AWS session to the IAM foundation template and pinned storage parameter', () => {
+    const signIn = workflow.jobs['check-deployment-trust']!.steps.find(s => s.uses?.startsWith('aws-actions/configure-aws-credentials@'));
+    expect(signIn!.with).toMatchObject({
+      'role-to-assume': '${{ steps.config.outputs.roleArn }}',
+      'allowed-account-ids': '${{ steps.config.outputs.account }}',
+      'unset-current-credentials': true,
+    });
+    expect(JSON.parse(String(signIn!.with!['inline-session-policy']))).toEqual({
+      Version: '2012-10-17',
+      Statement: [
+        { Effect: 'Allow', Action: 'cloudformation:GetTemplate', Resource: 'arn:aws:cloudformation:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:stack/ObsidianGitHubTrust/*' },
+        { Effect: 'Allow', Action: 'ssm:GetParameter', Resource: 'arn:aws:ssm:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:parameter/obsidian-mcp/prod/storage' },
+        { Effect: 'Allow', Action: 'kms:Decrypt', Resource: 'arn:aws:kms:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:key/*',
+          Condition: { StringEquals: {
+            'kms:ViaService': 'ssm.${{ steps.config.outputs.region }}.amazonaws.com',
+            'kms:EncryptionContext:PARAMETER_ARN': 'arn:aws:ssm:${{ steps.config.outputs.region }}:${{ steps.config.outputs.account }}:parameter/obsidian-mcp/prod/storage',
+          } } },
+      ],
+    });
+  });
+  it.each(['check-deployment-source', 'check-deployment-trust', 'plan', 'apply'])('checks the source and protections before authentication in %s', job => {
+    const steps = workflow.jobs[job]!.steps;
+    const sourceCheck = steps.findIndex(s => s.run === 'bash bin/check-deployment-source.sh');
+    const signIn = steps.findIndex(s => s.uses?.startsWith('aws-actions/configure-aws-credentials@'));
+    expect(sourceCheck).toBeGreaterThan(-1);
+    if (job === 'check-deployment-source') expect(signIn).toBe(-1);
+    else expect(signIn).toBeGreaterThan(sourceCheck);
+  });
+  it('accepts the validated main revision with the existing native protections', () => {
+    const result = execute(sourceScript);
     expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.some(c => c.tool === 'aws')).toBe(false);
+  });
+  it.each([
+    { head: 'b'.repeat(40) },
+    { main: 'b'.repeat(40) },
+    { mainError: true },
+    { environments: { production: { deployment_branch_policy: { custom_branch_policies: true }, protection_rules: [] } } },
+    { environments: { 'production-plan': { error: 'access denied' } } },
+    { branches: { production: { error: 'access denied' } } },
+    { branches: { 'production-plan': { total_count: 1, branch_policies: [{ name: '*', type: 'branch' }] } } },
+    { branches: { production: { total_count: 1, branch_policies: [{ name: 'main', type: 'tag' }] } } },
+  ])('rejects stale source or unverified deployment protections (%o)', fixture => {
+    const result = execute(sourceScript, fixture);
+    expect(result.status).not.toBe(0);
     expect(result.calls.some(c => c.tool === 'aws')).toBe(false);
   });
   it('produces one source-bound plan containing every deployment stack without executing', () => {
