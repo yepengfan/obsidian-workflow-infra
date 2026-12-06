@@ -56,12 +56,13 @@ foundation into `cdk.out`. Native stack IDs and scoped CloudFormation service
 roles remain stable, so no existing resources need to move between stacks.
 The foundation is part of the shared review preview; its permissions remain
 outside CI deployment and require the approved local SSO procedure.
-Before Plan creates any change set, `bin/check-foundation.sh` compares the
-deployed foundation template with this commit's synthesized one and fails the
-run if they differ, naming the differing resources. An application change
-therefore never reaches production ahead of the IAM it needs. After a
-foundation change merges, apply it with the procedure below, then re-run the
-failed `plan and apply` run.
+The read-only `check-deployment-trust` job compares the deployed foundation
+template with one synthesized from this commit and pinned production storage
+settings. A confirmed mismatch skips Plan and Apply and lists the differing
+resources and remediation in the run summary. A denied read, missing stack,
+failed synthesis or unreadable template fails the job. Plan checks the template
+again before creating change sets. After a foundation change merges, apply it
+with the procedure below, then rerun all jobs while the revision is current.
 See [Cognito preflight](cognito-preflight.md) for discovery and authentication checks.
 
 Follow the [staged rollout](mcp-rollout.md#review-and-deployment-order) for
@@ -141,8 +142,8 @@ aws cloudformation describe-stacks --stack-name ObsidianGitHubTrust \
   --query 'Stacks[0].Outputs' --profile obsidian-admin
 ```
 
-Then re-run the `plan and apply` run for that commit if its foundation check
-failed. The check passes once the executed template matches the commit's
+Then rerun all jobs in the `plan and apply` run for that commit while it is
+current. The trust check passes once the executed template matches the commit's
 synthesis.
 
 Set the repository Actions secrets `AWS_ACCOUNT_ID` and `AWS_REGION` to the
@@ -238,10 +239,9 @@ Configure repository Settings > Environments:
 - Disable administrator bypass if all deployments must use the reviewer gate.
 
 The owner configured the production Required reviewer after the initial audit.
-Workflow YAML alone does not create environment protection. Both Plan and Apply check for the
-owner's reviewer rule before AWS authentication and stop if it is absent or
-cannot be read. This addresses the observed missing-rule configuration; it is
-not a substitute for the native environment approval itself.
+GitHub enforces native environment protection. The workflow verifies both
+main-only branch policies and the owner's production reviewer rule before AWS
+authentication. A missing or unreadable rule stops the run.
 
 `infra/github-stack.ts` defines native OIDC trust for the exact immutable
 repository/environment subjects and `sts.amazonaws.com` audience. PlanRole can
@@ -258,11 +258,21 @@ permissions on the note buckets.
 
 ## Automatic deployment run
 
-`.github/workflows/plan-and-apply.yml` listens to successful completed `validate`
-runs. The `plan` job accepts only pushes to main in this repository, checks out
-the verified SHA, rejects a superseded revision, and requires the actual native
-production reviewer rule before AWS authentication. The same checks protect
-`apply`. PR and fork validation never starts this deployment path.
+`.github/workflows/plan-and-apply.yml` runs the following jobs in order after
+successful `validate` runs for pushes to this repository's main branch.
+
+1. `check-deployment-source` verifies that the checkout matches the validated
+   revision and current main, and checks the deployment environment policies
+   using GitHub read permissions.
+2. `check-deployment-trust` repeats those checks and uses the existing Plan role
+   with a session policy limited to reading the trust stack template and
+   pinned storage parameter. Only a template match allows Plan to start.
+3. `plan` checks the source, environment policies and foundation again, then
+   creates the combined review plan. When there are no changes, it checks
+   Cognito discovery without requesting production approval.
+4. `apply` waits for native production approval and rechecks the source and
+   environment policies before assuming the Deploy role. It executes the
+   reviewed change sets and verifies Cognito discovery.
 
 ### One infrastructure Plan
 
