@@ -277,6 +277,12 @@ describe('one infrastructure plan and approval', { timeout: 30_000 }, () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls.some(c => c.tool === 'aws')).toBe(false);
   });
+  it('accepts the documented main-only policy response without a policy type', () => {
+    const mainOnly = { total_count: 1, branch_policies: [{ id: 1, node_id: 'policy1', name: 'main' }] };
+    const result = execute(sourceScript, { branches: { 'production-plan': mainOnly, production: mainOnly } });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.some(c => c.tool === 'aws')).toBe(false);
+  });
   it.each([
     { head: 'b'.repeat(40) },
     { main: 'b'.repeat(40) },

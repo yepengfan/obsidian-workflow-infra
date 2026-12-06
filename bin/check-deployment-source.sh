@@ -19,8 +19,11 @@ for environment in production-plan production; do
     fail "Could not read the $environment deployment environment."
   branches=$(gh api "$endpoint/deployment-branch-policies?per_page=100") ||
     fail "Could not read the $environment deployment branch policy."
+  # GitHub's documented response can omit type. The environment still enforces
+  # the native branch or tag rule when a downstream job requests deployment.
   if ! jq -e '.deployment_branch_policy.custom_branch_policies == true' <<< "$settings" > /dev/null ||
-     ! jq -e '.total_count == 1 and [.branch_policies[] | {name, type}] == [{"name":"main","type":"branch"}]' <<< "$branches" > /dev/null; then
+     ! jq -e '.total_count == 1 and (.branch_policies | type == "array" and length == 1 and
+       all(.[]; .name == "main" and ((has("type") | not) or .type == "branch")))' <<< "$branches" > /dev/null; then
     fail "Configure $environment to allow deployments only from the main branch (docs/github-actions.md)."
   fi
   if [[ "$environment" == production ]] && ! jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" '
