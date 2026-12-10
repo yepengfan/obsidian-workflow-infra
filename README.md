@@ -4,6 +4,9 @@ AWS CDK infrastructure for a private Obsidian knowledge base and its staged
 ChatGPT, Claude and optional Gemini MCP integrations. GitHub holds code and IaC,
 never notes or credentials.
 
+For the Obsidian workflow itself, see
+[yepengfan/obsidian-workflow](https://github.com/yepengfan/obsidian-workflow).
+
 ## Recover deployment settings on another computer
 
 Git tracks deployment policy and synthetic values in `config/examples/`. With
