@@ -184,7 +184,7 @@ describe('practice storage behavior', () => {
   it('returns canonical workflow definitions and honors live module guards', async () => {
     const { store, practice } = setup(); const result = await practice.workflow('algorithm');
     expect(result.domains).toEqual(['algorithm', 'system-design', 'sd-blocks']); expect(result.selected_domain).toBe('algorithm');
-    expect(result.source_commit).toBe(bundle.sourceCommit); expect(result.schedule.intervals).toEqual([1, 3, 7, 14, 30, 60]);
+    expect(result.source_commit).toBe(bundle.sourceCommit); expect(result.schedule.intervals).toEqual([1, 3, 7, 14, 30]);
     expect(result.pass_criteria.algorithm!.map(criterion => criterion.id)).toEqual(['no_substantive_help', 'tests_pass']);
     let document = await practice.instruction('.agents/skills/algo-solve/SKILL.md', 0);
     let text = document.text;
@@ -237,16 +237,24 @@ describe('practice storage behavior', () => {
   });
   it('archives a pass at the top stage, records it and removes it from the queue', async () => {
     const { store, practice } = await seeded(); const path = items + item.id + '.md';
-    store.files.set(path, store.files.get(path)!.replace('stage: 0', 'stage: 6').replace('review_count: 0', 'review_count: 5')
-      .replace('last_review: null', 'last_review: 2026-09-15').replace('next_review: null', 'next_review: 2026-11-14'));
+    store.files.set(path, store.files.get(path)!.replace('stage: 0', 'stage: 5').replace('review_count: 0', 'review_count: 5')
+      .replace('last_review: null', 'last_review: 2026-10-15').replace('next_review: null', 'next_review: 2026-11-14'));
     const prompt = await practice.review(item.id);
-    expect(await practice.record(attempt(prompt.revision))).toMatchObject({ recorded: true, passed: true, status: 'archived', next_review: null, stage: 6, review_count: 6 });
+    expect(await practice.record(attempt(prompt.revision))).toMatchObject({ recorded: true, passed: true, status: 'archived', next_review: null, stage: 5, review_count: 6 });
     const saved = parse(store.files.get(path)!.split('---\n')[1]!);
     expect(saved).toMatchObject({ status: 'archived', archived_on: '2026-11-14', next_review: null, last_review: '2026-11-14' });
     expect(store.files.get(path)).toContain('**Passed** · Archived');
     await expect(practice.review(item.id)).rejects.toThrow('review_archived');
     const queue = await practice.reviews({ domain: 'algorithm' });
     expect([...queue.overdue, ...queue.today, ...queue.unstarted, ...queue.upcoming]).toHaveLength(0);
+  });
+  it('rejects a stage above the bundled schedule top without writing', async () => {
+    const { store, practice } = await seeded(); const path = items + item.id + '.md';
+    store.files.set(path, store.files.get(path)!.replace('stage: 0', 'stage: 6').replace('review_count: 0', 'review_count: 6')
+      .replace('last_review: null', 'last_review: 2026-10-15').replace('next_review: null', 'next_review: 2026-11-14'));
+    const before = store.files.get(path); const prompt = await practice.review(item.id);
+    await expect(practice.record(attempt(prompt.revision))).rejects.toThrow('invalid_review_stage');
+    expect(store.files.get(path)).toBe(before);
   });
   it('rejects stale writes and preserves a concurrent Obsidian edit', async () => {
     const { store, practice } = await seeded(); const prompt = await practice.review(item.id);

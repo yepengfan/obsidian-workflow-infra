@@ -240,7 +240,7 @@ Every module follows one schedule rule, read from the live manifest's
 `schedule`. A module cannot change it.
 
 - An item starts at stage 0: it has never passed. Stage N waits
-  `intervals[N - 1]` days (1, 3, 7, 14, 30, 60), counted from the day the
+  `intervals[N - 1]` days (1, 3, 7, 14, 30), counted from the day the
   attempt ended.
 - A pass moves up one stage. A pass at the top stage, with
   `archive_after_final: true`, sets `status: archived`, `archived_on` to the
