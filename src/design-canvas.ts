@@ -1,3 +1,4 @@
+import metrics from '../config/excalifont-metrics.json' with { type: 'json' };
 import layout from '../config/practice-canvas.json' with { type: 'json' };
 import LZString from 'lz-string';
 import { z } from 'zod';
@@ -75,37 +76,48 @@ export function writeDesignCanvas(previous: string | undefined, scene: ReturnTyp
   return updated + drawing(block[1]!) + previous.slice(block.index + block[0].length);
 }
 
-// The server has no font metrics. Budget one em per glyph on fixed fields,
-// preferring word boundaries but allowing long unbroken tokens to wrap.
-function wrapFixedText(source: string, columns: number) {
-  return source.split('\n').map(line => {
-    const chars = Array.from(line);
-    const rows: string[] = [];
-    while (chars.length > columns) {
-      const space = chars.slice(0, columns + 1).lastIndexOf(' ');
-      const count = space > 0 ? space : columns;
-      rows.push(chars.splice(0, count).join(''));
-      if (space > 0) chars.shift();
-    }
-    return [...rows, chars.join('')].join('\n');
-  }).join('\n');
+const { advanceEm, fallbackEm, kerningAllowance } = metrics as { advanceEm: Record<string, number>; fallbackEm: number; kerningAllowance: number };
+const glyphWidth = (glyph: string) => (advanceEm[glyph] ?? fallbackEm) * (1 + kerningAllowance) * layout.fontSize;
+const lineWidth = (line: string) => Array.from(line).reduce((sum, glyph) => sum + glyphWidth(glyph), 0);
+
+// Excalidraw keeps the line breaks it is given, so wrap with the font's own
+// advance widths, preferring word boundaries but allowing long unbroken tokens to wrap.
+function wrapLine(line: string, maxWidth: number) {
+  const glyphs = Array.from(line);
+  const rows: string[] = [];
+  while (lineWidth(glyphs.join('')) > maxWidth) {
+    // The whole line is too wide, so this stops before its end; a row keeps at least one glyph.
+    let fit = 1;
+    let width = glyphWidth(glyphs[0]!);
+    while (width + glyphWidth(glyphs[fit]!) <= maxWidth) width += glyphWidth(glyphs[fit++]!);
+    const space = glyphs.slice(0, fit + 1).lastIndexOf(' ');
+    rows.push(glyphs.splice(0, space > 0 ? space : fit).join(''));
+    if (space > 0) glyphs.shift();
+  }
+  return [...rows, glyphs.join('')];
 }
 
-/** A native Excalidraw scene of stacked text sections, as the practice canvas opens it. */
-export function textCanvas(sections: readonly string[], idPrefix: string, fixedWidth?: number) {
+/**
+ * A native Excalidraw scene of stacked text sections, as the practice canvas opens it.
+ * Each text element is exactly as wide as its widest line, so its bounds match
+ * what Excalidraw renders. Lines wider than the configured maximum wrap there and
+ * the element stops auto-resizing, as a width set by hand in Excalidraw would.
+ */
+export function textCanvas(sections: readonly string[], idPrefix: string) {
   const { fontSize, fontFamily, lineHeight } = layout;
   let y = 0;
   const elements = sections.map((originalText, i) => {
-    const text = fixedWidth === undefined ? originalText : wrapFixedText(originalText, Math.max(1, Math.floor(fixedWidth / fontSize)));
-    const height = text.split('\n').length * fontSize * lineHeight;
+    const rows = originalText.split('\n').flatMap(line => wrapLine(line, layout.maximumTextWidth));
+    const text = rows.join('\n');
+    const height = rows.length * fontSize * lineHeight;
     const element = { id: `${idPrefix}-${i}`, type: 'text', x: layout.leftMargin, y,
-      width: fixedWidth ?? Math.max(layout.minimumAutoWidth, ...text.split('\n').map(line => line.length * fontSize * layout.estimatedGlyphWidthEm)), height, angle: 0,
+      width: Math.ceil(Math.max(...rows.map(lineWidth))), height, angle: 0,
       strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2,
       strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null,
       index: `a${i.toString(36)}`, roundness: null, seed: i + 1, version: 1,
       versionNonce: i + 1, isDeleted: false, boundElements: null, updated: 0, link: null, locked: false,
       text, fontSize, fontFamily, textAlign: 'left', verticalAlign: 'top', containerId: null,
-      originalText, autoResize: fixedWidth === undefined, lineHeight };
+      originalText, autoResize: text === originalText, lineHeight };
     y += height + layout.sectionGap;
     return element;
   });

@@ -1,10 +1,8 @@
 {
-  "sdBlocksTextWidth": 1700,
+  "maximumTextWidth": 1000,
   "fontSize": 20,
   "fontFamily": 5,
   "lineHeight": 1.25,
   "leftMargin": 100,
-  "sectionGap": 120,
-  "minimumAutoWidth": 500,
-  "estimatedGlyphWidthEm": 0.7
+  "sectionGap": 120
 }
