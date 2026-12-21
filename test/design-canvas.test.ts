@@ -4,7 +4,7 @@ import metrics from '../config/excalifont-metrics.json' with { type: 'json' };
 import config from '../config/mcp-runtime.json' with { type: 'json' };
 import layout from '../config/practice-canvas.json' with { type: 'json' };
 import type { Block } from '../src/block-map.js';
-import { readDesignCanvas } from '../src/design-canvas.js';
+import { readDesignCanvas, writeDesignCanvas } from '../src/design-canvas.js';
 import { designSessionTemplate } from '../src/design-session.js';
 import { blockReviewCanvas } from '../src/sd-blocks.js';
 
@@ -72,6 +72,24 @@ it.each([
     expect(field.height).toBe(rows.length * field.fontSize * field.lineHeight);
     expect(field.autoResize).toBe(field.text === field.originalText);
   }
+});
+
+it('opens every new practice canvas on Excalidraw light gray, in the widget scene and in the note draft', () => {
+  // The second Canvas background swatch in Excalidraw 0.18.1, which the widget loads.
+  const lightGray = '#f8f9fa';
+  const review = blockReviewCanvas(block, { block: block.id, attempt_id: 'background', scenario: blockScenario }, '2026-12-21').canvas;
+  const session = designSessionTemplate({ topic: 'Design a URL shortener', short_topic: 'URL-Shortener' }, '2026-12-21');
+  const note = session.files.find(file => file.path === session.canvas.path)!.content;
+  for (const scene of [review.drawing, session.canvas.drawing, readDesignCanvas(note, config.limits).drawing]) {
+    expect(scene.appState).toMatchObject({ viewBackgroundColor: lightGray });
+  }
+});
+
+it.each(['#ffffff', '#fffce8'])('keeps the background %s stored in a saved canvas when it is opened, edited and saved', stored => {
+  const saved = markdown(JSON.stringify({ ...drawing, appState: { viewBackgroundColor: stored } }), true);
+  const { drawing: opened } = readDesignCanvas(saved, config.limits);
+  const edited = { ...opened, elements: opened.elements.map(element => ({ ...element, x: element.x + 10 })) };
+  expect(readDesignCanvas(writeDesignCanvas(saved, edited), config.limits).drawing.appState).toEqual({ viewBackgroundColor: stored });
 });
 
 it('wraps a long block prompt near the maximum width at word boundaries without changing its source', () => {
