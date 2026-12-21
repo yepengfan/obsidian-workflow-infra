@@ -72,16 +72,24 @@ function onScreen(drawing: Scene, view: View, { board }: Layout) {
     return rect(left, top, left + e.width * view.zoom.value, top + e.height * view.zoom.value);
   });
 }
-function expectClear(drawing: Scene, view: View, layout: Layout) {
-  for (const text of onScreen(drawing, view, layout)) {
-    expect(text.left).toBeGreaterThanOrEqual(layout.board.left);
-    expect(text.top).toBeGreaterThanOrEqual(layout.board.top);
-    expect(text.right).toBeLessThanOrEqual(layout.board.right);
-    expect(text.bottom).toBeLessThanOrEqual(layout.board.bottom);
-    for (const control of Object.values(layout.controls)) {
-      expect(text.left < control!.right && text.right > control!.left && text.top < control!.bottom && text.bottom > control!.top).toBe(false);
-    }
+const covers = (control: Rect, text: Rect) => text.left < control.right && text.right > control.left && text.top < control.bottom && text.bottom > control.top;
+/** The title starts in view below the top controls, and the text is large enough to read. */
+function expectReadable(drawing: Scene, view: View, layout: Layout) {
+  const [title, section] = onScreen(drawing, view, layout);
+  expect(view.zoom.value).toBeGreaterThanOrEqual(0.7);
+  expect(view.zoom.value).toBeLessThanOrEqual(1);
+  expect(title!.top).toBeGreaterThanOrEqual(layout.board.top);
+  for (const name of ['.App-menu_top__left', '.App-toolbar-container', '.HintViewer']) {
+    const control = layout.controls[name];
+    if (control) expect(title!.top).toBeGreaterThanOrEqual(control.bottom);
   }
+  for (const text of [title!, section!]) expect(text.left).toBeGreaterThanOrEqual(layout.board.left);
+  expect(section!.top).toBeLessThan(layout.controls['.App-bottom-bar .App-toolbar']?.top ?? layout.board.bottom);
+}
+/** The whole title and first section are in view with no control over them. */
+function fitsClear(drawing: Scene, view: View, layout: Layout) {
+  return onScreen(drawing, view, layout).every(text => text.left >= layout.board.left && text.top >= layout.board.top &&
+    text.right <= layout.board.right && text.bottom <= layout.board.bottom && !Object.values(layout.controls).some(control => covers(control!, text)));
 }
 
 const scenario = 'A stock trading app sends each user updates about their own orders, such as "filled" or "cancelled".\n\nGiven:\n- 500,000 users are online.\n\nDraw:\n1. How an update travels.\n2. What happens after a disconnect.';
@@ -94,22 +102,29 @@ const canvases: [string, Scene][] = [['SD Blocks', review('Real-time Updates')],
   ['System Design', session('Design a URL shortener')], ['long System Design', session('Design '.repeat(28))]];
 
 it.each(canvases.flatMap(([name, drawing]) => Object.entries(layouts).map(([size, layout]) => [name, size, drawing, layout] as const)))(
-  'opens a %s canvas at %s size with its title and first section clear of the controls', async (_name, _size, drawing, layout) => {
+  'opens a %s canvas at %s size with a readable title clear of the controls', async (_name, _size, drawing, layout) => {
     const before = structuredClone(drawing);
-    expect(() => expectClear(drawing, { scrollX: 0, scrollY: 0, zoom: { value: 1 } }, layout)).toThrow();
-    const widget = await openWidget(drawing, layout);
-    expectClear(drawing, widget.view(), layout);
-    expect(widget.view().zoom.value).toBeLessThanOrEqual(1);
+    expect(() => expectReadable(drawing, { scrollX: 0, scrollY: 0, zoom: { value: 1 } }, layout)).toThrow();
+    const view = (await openWidget(drawing, layout)).view();
+    expectReadable(drawing, view, layout);
+    // Below full size, the view either fits everything or has stopped at the readable minimum.
+    expect(view.zoom.value === 0.7 || fitsClear(drawing, view, layout)).toBe(true);
     expect(drawing).toEqual(before);
   });
+
+it.each(canvases)('shows the whole title and first section of a %s canvas in a large panel', async (_name, drawing) => {
+  const view = (await openWidget(drawing, layouts.desktop)).view();
+  expect(fitsClear(drawing, view, layouts.desktop)).toBe(true);
+  expect(view.zoom.value).toBeGreaterThan(0.9);
+});
 
 it('fits an untouched canvas again when the panel is expanded', async () => {
   const drawing = session('Design '.repeat(28));
   const widget = await openWidget(drawing, layouts.chat);
-  const inline = widget.view();
+  expect(widget.view().zoom.value).toBe(0.7);
   widget.resize(layouts.desktop);
-  expectClear(drawing, widget.view(), layouts.desktop);
-  expect(widget.view().zoom.value).toBeGreaterThan(inline.zoom.value);
+  expect(fitsClear(drawing, widget.view(), layouts.desktop)).toBe(true);
+  expect(widget.view().zoom.value).toBeGreaterThan(0.9);
 });
 
 it.each(['pointerdown', 'wheel', 'keydown'])('never moves the view again after the learner uses the canvas (%s)', async type => {

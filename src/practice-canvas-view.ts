@@ -1,14 +1,16 @@
 /**
  * Browser code for the canvas widget: `createOpeningView(board)` returns a
- * function that shows the title and first section clear of Excalidraw's own
- * controls. Call it after every editor update. It follows size and layout
- * changes until the learner first uses the canvas, then never moves the view.
+ * function that starts the title clear of Excalidraw's own controls and shows as
+ * much of the first section as fits at a readable size. Call it after every
+ * editor update. It follows size and layout changes until the learner first uses
+ * the canvas, then never moves the view.
  *
  * Only the view changes, never the drawing, so saved canvases benefit as well.
  */
 export const openingViewScript = `
 function createOpeningView(board) {
-  const gap = 16, minimumZoom = 0.3;
+  // At 70% the 20px template text stays about 14px high; longer content runs on below or to the right.
+  const gap = 16, minimumZoom = 0.7;
   let used = false, applied;
   const use = () => { used = true; };
   board.addEventListener('pointerdown', use, {capture:true, once:true});
