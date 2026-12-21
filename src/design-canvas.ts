@@ -122,5 +122,5 @@ export function textCanvas(sections: readonly string[], idPrefix: string) {
     return element;
   });
   return { type: 'excalidraw', version: 2, source: 'https://github.com/zsviczian/obsidian-excalidraw-plugin',
-    elements, appState: { currentItemFontSize: fontSize, theme: 'light', viewBackgroundColor: '#ffffff' }, files: {} };
+    elements, appState: { currentItemFontSize: fontSize, theme: 'light', viewBackgroundColor: layout.backgroundColor }, files: {} };
 }
