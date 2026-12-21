@@ -1,13 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { openingViewScript } from './practice-canvas-view.js';
 
-const uri = 'ui://practice/design-canvas-v13.html';
+const uri = 'ui://practice/design-canvas-v14.html';
 const mimeType = 'text/html;profile=mcp-app';
 const cdn = 'https://esm.sh';
 const excalidraw = `${cdn}/@excalidraw/excalidraw@0.18.1`;
 export const canvasToolMetadata = { ui: { resourceUri: uri }, 'openai/outputTemplate': uri };
 
 export function registerCanvasWidget(server: McpServer, writesEnabled: boolean) {
-  for (const resourceUri of [uri, 'ui://practice/design-canvas-v12.html', 'ui://practice/design-canvas-v11.html', 'ui://practice/design-canvas-v10.html', 'ui://practice/design-canvas-v9.html', 'ui://practice/design-canvas-v8.html', 'ui://practice/design-canvas-v7.html', 'ui://practice/design-canvas-v6.html', 'ui://practice/design-canvas-v5.html', 'ui://practice/design-canvas-v4.html', 'ui://practice/design-canvas-v3.html', 'ui://practice/design-canvas-v2.html', 'ui://practice/design-canvas-v1.html']) {
+  for (const resourceUri of [uri, 'ui://practice/design-canvas-v13.html', 'ui://practice/design-canvas-v12.html', 'ui://practice/design-canvas-v11.html', 'ui://practice/design-canvas-v10.html', 'ui://practice/design-canvas-v9.html', 'ui://practice/design-canvas-v8.html', 'ui://practice/design-canvas-v7.html', 'ui://practice/design-canvas-v6.html', 'ui://practice/design-canvas-v5.html', 'ui://practice/design-canvas-v4.html', 'ui://practice/design-canvas-v3.html', 'ui://practice/design-canvas-v2.html', 'ui://practice/design-canvas-v1.html']) {
     server.registerResource(resourceUri, resourceUri, { mimeType }, () => ({
       contents: [{ uri: resourceUri, mimeType, text: html(writesEnabled), _meta: { ui: { csp: { resourceDomains: [cdn], connectDomains: [] } },
         'openai/widgetCSP': { resource_domains: [cdn], connect_domains: [] } } }],
@@ -37,7 +38,7 @@ header{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wra
 <main id="board"></main>
 <script type="module">
 const status = document.querySelector('[role=status]');
-const button = document.querySelector('#review');
+const button = document.querySelector('#review');${openingViewScript}
 async function openCanvas() {
   const { App } = await import('${cdn}/@modelcontextprotocol/ext-apps@1.7.5/app-with-deps');
   const app = new App({name:'System design practice', version:'1.0.0'}, {});
@@ -109,10 +110,14 @@ async function openCanvas() {
     sourceRevision = source.revision ?? null;
     try {
       const [{default:React}, {createRoot}, {Excalidraw}] = await modules;
-      createRoot(document.querySelector('#board')).render(React.createElement(Excalidraw, {
+      const board = document.querySelector('#board');
+      const showOpeningView = createOpeningView(board);
+      createRoot(board).render(React.createElement(Excalidraw, {
         initialData:{...source.drawing, appState:{...source.drawing.appState, collaborators:new Map()}},
         onChange:elements => {
-          if (!editor || previous) return;
+          if (!editor) return;
+          showOpeningView(editor);
+          if (previous) return;
           previous = index(snapshot(elements));
           controls.disabled = false;
           button.disabled = false;
@@ -120,6 +125,8 @@ async function openCanvas() {
         },
         excalidrawAPI:api => { editor = api; }
       }));
+      // After a resize, Excalidraw keeps its previous phone or desktop controls until its next update.
+      new ResizeObserver(() => requestAnimationFrame(() => editor?.refresh())).observe(board);
     } catch { status.textContent = 'Could not load the canvas editor. Reopen the canvas to retry.'; }
   };
   function sizePanel() {
