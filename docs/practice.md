@@ -386,7 +386,9 @@ Open the selected new or resumed practice canvas before the first interview
 question. The template and saved-canvas tools display the editable Excalidraw
 scene in MCP Apps hosts. Keep the active editor open during practice.
 
-A canvas opens with its title clear of the editor controls. It zooms out to fit
+A canvas opens with its title clear of the editor controls. On desktop, the text
+also starts to the right of the style panel that Excalidraw shows once a tool or
+element is selected, so picking a tool never covers it. It zooms out to fit
 the first section, but never below 70%, so the text stays readable; in a small
 panel the section continues below or to the right. The view adjusts to the panel
 size until the learner first uses the canvas, then stays where they put it. This
