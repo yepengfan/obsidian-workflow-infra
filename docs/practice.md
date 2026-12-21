@@ -386,6 +386,11 @@ Open the selected new or resumed practice canvas before the first interview
 question. The template and saved-canvas tools display the editable Excalidraw
 scene in MCP Apps hosts. Keep the active editor open during practice.
 
+A canvas opens with its title and first section clear of the editor controls,
+zoomed out when the panel is small. The view adjusts to the panel size until the
+learner first uses the canvas, then stays where they put it. This changes only
+the view, never the drawing (`src/practice-canvas-view.ts`).
+
 Before asking another question or requesting a canvas review, apply the stopping rule in sysd-solve. Give the final review immediately when the core flows and selected tradeoffs have been assessed, the learner asks to finish, or verified active time reaches the shortest of the returned `time_limits["system-design"]`, 45 minutes, and any shorter agreed budget. Use the evidence already available and identify any gaps. An idle or paused timer alone does not end the interview. An explicit pause keeps the round resumable.
 Before every coaching turn that depends on new work, ask the learner to click
 **Review canvas** inside the editor. Review the submitted text, positions and

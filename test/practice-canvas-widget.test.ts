@@ -1,0 +1,128 @@
+import { runInNewContext } from 'node:vm';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { expect, it } from 'vitest';
+import type { Block } from '../src/block-map.js';
+import { designSessionTemplate } from '../src/design-session.js';
+import { registerCanvasWidget } from '../src/practice-canvas-widget.js';
+import { blockReviewCanvas } from '../src/sd-blocks.js';
+
+type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+type View = { scrollX: number; scrollY: number; zoom: { value: number } };
+type Scene = { elements: { id: string; type: string; x: number; y: number; width: number; height: number }[]; appState: object };
+const rect = (left: number, top: number, right: number, bottom: number): Rect => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+
+/** Excalidraw 0.18.1 controls as measured in the widget, by panel size. */
+const layouts = {
+  desktop: { board: rect(0, 50, 1280, 860), controls: { '.App-menu_top__left': rect(16, 66, 52, 102), '.App-toolbar-container': rect(364, 66, 916, 110),
+    '.HintViewer': rect(364, 118, 916, 141), '.layer-ui__wrapper__footer-left': rect(16, 808, 228, 844) } },
+  chat: { board: rect(0, 50, 680, 410), controls: { '.App-toolbar-container': rect(118, 66, 563, 110), '.App-bottom-bar .App-toolbar': rect(14, 348, 666, 396),
+    '.mobile-misc-tools-container': rect(643, 130, 680, 231) } },
+  phone: { board: rect(0, 50, 390, 844), controls: { '.App-toolbar-container': rect(9, 66, 381, 106), '.App-bottom-bar .App-toolbar': rect(14, 782, 376, 830),
+    '.mobile-misc-tools-container': rect(353, 130, 390, 231) } },
+};
+type Layout = { board: Rect; controls: Partial<Record<string, Rect>> };
+
+function widgetScript() {
+  let html = '';
+  registerCanvasWidget({ registerResource: (_name: string, _uri: string, _config: object, read: () => { contents: { text: string }[] }) => {
+    html = read().contents[0]!.text;
+  } } as unknown as McpServer, false);
+  // The vm has no module loader, so route the widget's CDN imports to the stubs below.
+  return /<script type="module">([\s\S]*)<\/script>/u.exec(html)![1]!.replaceAll('import(', 'load(');
+}
+
+/** Runs the served widget script with a stub browser, host and editor. */
+async function openWidget(drawing: Scene, initial: Layout) {
+  let layout = initial;
+  let view: View = { scrollX: 0, scrollY: 0, zoom: { value: 1 } };
+  const listeners = new Map<string, () => void>();
+  const listen = (type: string, listener: () => void) => { listeners.set(type, listener); };
+  const node = () => ({ textContent: '', hidden: false, disabled: true, onclick: undefined as undefined | (() => Promise<void>), focus() {} });
+  const nodes: Record<string, ReturnType<typeof node>> = {};
+  const board = { addEventListener: listen, getBoundingClientRect: () => layout.board, querySelectorAll: (selector: string) =>
+    selector.split(', ').flatMap(name => layout.controls[name] ?? []).map(box => ({ getBoundingClientRect: () => box })) };
+  let change = () => {}, resized = () => {};
+  const editor = { getSceneElements: () => drawing.elements, getAppState: () => ({ ...view }), getFiles: () => ({}),
+    updateScene: ({ appState }: { appState: View }) => { view = appState; change(); }, refresh: () => { change(); } };
+  const app = { ontoolresult: (async () => {}) as (result: object) => Promise<void>, connect: async () => {}, getHostContext: () => ({}), getHostCapabilities: () => ({}),
+    sendMessage: async () => ({}) };
+  const Excalidraw = {};
+  const modules = { App: function App() { return app; }, createRoot: () => ({ render: () => { change(); } }), Excalidraw,
+    serializeAsJSON: () => JSON.stringify(drawing),
+    default: { createElement: (_type: object, props: { onChange: (elements: object[]) => void; excalidrawAPI: (api: object) => void }) => {
+      props.excalidrawAPI(editor); change = () => { props.onChange(drawing.elements); };
+    } } };
+  const frame = (callback: () => void) => { callback(); };
+  runInNewContext(widgetScript(), { load: async () => modules, window: { addEventListener: listen }, performance, requestAnimationFrame: frame,
+    ResizeObserver: class { constructor(callback: () => void) { resized = callback; } observe() {} },
+    document: { querySelector: (selector: string) => selector === '#board' ? board : nodes[selector] ??= node(),
+      body: { toggleAttribute() {}, style: { setProperty() {}, removeProperty() {} } } } });
+  await new Promise(resolve => setImmediate(resolve));
+  await app.ontoolresult({ structuredContent: { canvas: { path: 'canvas', drawing } } });
+  return { view: () => view, deliverAgain: () => app.ontoolresult({ structuredContent: { canvas: { path: 'canvas', drawing } } }),
+    resize: (next: Layout) => { layout = next; resized(); },
+    use: (type: string, next: View) => { listeners.get(type)!(); view = next; change(); },
+    review: async () => { await nodes['#review']!.onclick!(); return nodes['[role=status]']!.textContent; } };
+}
+
+/** Where the title and the first section appear on screen. */
+function onScreen(drawing: Scene, view: View, { board }: Layout) {
+  return drawing.elements.slice(0, 2).map(e => {
+    const left = board.left + (e.x + view.scrollX) * view.zoom.value, top = board.top + (e.y + view.scrollY) * view.zoom.value;
+    return rect(left, top, left + e.width * view.zoom.value, top + e.height * view.zoom.value);
+  });
+}
+function expectClear(drawing: Scene, view: View, layout: Layout) {
+  for (const text of onScreen(drawing, view, layout)) {
+    expect(text.left).toBeGreaterThanOrEqual(layout.board.left);
+    expect(text.top).toBeGreaterThanOrEqual(layout.board.top);
+    expect(text.right).toBeLessThanOrEqual(layout.board.right);
+    expect(text.bottom).toBeLessThanOrEqual(layout.board.bottom);
+    for (const control of Object.values(layout.controls)) {
+      expect(text.left < control!.right && text.right > control!.left && text.top < control!.bottom && text.bottom > control!.top).toBe(false);
+    }
+  }
+}
+
+const scenario = 'A stock trading app sends each user updates about their own orders, such as "filled" or "cancelled".\n\nGiven:\n- 500,000 users are online.\n\nDraw:\n1. How an update travels.\n2. What happens after a disconnect.';
+const review = (title: string): Scene => {
+  const block: Block = { id: 'updates', title, note: 'note.md', cards: [], points: [] };
+  return blockReviewCanvas(block, { block: block.id, attempt_id: 'view', scenario }, '2026-12-21').canvas.drawing;
+};
+const session = (topic: string): Scene => designSessionTemplate({ topic, short_topic: 'View' }, '2026-12-21').canvas.drawing;
+const canvases: [string, Scene][] = [['SD Blocks', review('Real-time Updates')], ['long SD Blocks', review('Real-time Updates '.repeat(7))],
+  ['System Design', session('Design a URL shortener')], ['long System Design', session('Design '.repeat(28))]];
+
+it.each(canvases.flatMap(([name, drawing]) => Object.entries(layouts).map(([size, layout]) => [name, size, drawing, layout] as const)))(
+  'opens a %s canvas at %s size with its title and first section clear of the controls', async (_name, _size, drawing, layout) => {
+    const before = structuredClone(drawing);
+    expect(() => expectClear(drawing, { scrollX: 0, scrollY: 0, zoom: { value: 1 } }, layout)).toThrow();
+    const widget = await openWidget(drawing, layout);
+    expectClear(drawing, widget.view(), layout);
+    expect(widget.view().zoom.value).toBeLessThanOrEqual(1);
+    expect(drawing).toEqual(before);
+  });
+
+it('fits an untouched canvas again when the panel is expanded', async () => {
+  const drawing = session('Design '.repeat(28));
+  const widget = await openWidget(drawing, layouts.chat);
+  const inline = widget.view();
+  widget.resize(layouts.desktop);
+  expectClear(drawing, widget.view(), layouts.desktop);
+  expect(widget.view().zoom.value).toBeGreaterThan(inline.zoom.value);
+});
+
+it.each(['pointerdown', 'wheel', 'keydown'])('never moves the view again after the learner uses the canvas (%s)', async type => {
+  const widget = await openWidget(review('Real-time Updates'), layouts.chat);
+  const own = { scrollX: -340, scrollY: -120, zoom: { value: 1.5 } };
+  widget.use(type, own);
+  expect(await widget.review()).toBe('Sent for review');
+  await widget.deliverAgain();
+  widget.resize(layouts.desktop);
+  expect(widget.view()).toEqual(own);
+});
+
+it('leaves a drawing without text at the default view', async () => {
+  const widget = await openWidget({ elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 10, height: 10 }], appState: {} }, layouts.desktop);
+  expect(widget.view()).toEqual({ scrollX: 0, scrollY: 0, zoom: { value: 1 } });
+});
