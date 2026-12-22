@@ -13,17 +13,23 @@ const rect = (left: number, top: number, right: number, bottom: number): Rect =>
 
 /**
  * Excalidraw 0.18.1 controls as measured in the widget, by panel size. On desktop, `stylePanel` is where the
- * style panel appears below the menu button once a tool or element is selected; the phone layout has none.
+ * style panel appears below the menu button once a tool or element is selected, and `mainMenu` is where the
+ * main menu opens from that button; the phone layout, below 730 px, has neither.
  */
+const desktopPopovers = { stylePanel: rect(16, 126, 216, 702), mainMenu: rect(16, 110, 256, 583) };
 const layouts = {
   desktop: { board: rect(0, 50, 1280, 860), controls: { '.App-menu_top__left': rect(16, 66, 52, 102), '.App-toolbar-container': rect(364, 66, 916, 110),
-    '.HintViewer': rect(364, 118, 916, 141), '.layer-ui__wrapper__footer-left': rect(16, 808, 228, 844) }, stylePanel: rect(16, 126, 216, 702) },
+    '.HintViewer': rect(364, 118, 916, 141), '.layer-ui__wrapper__footer-left': rect(16, 808, 228, 844) }, ...desktopPopovers },
+  narrowDesktop: { board: rect(0, 50, 800, 950), controls: { '.App-menu_top__left': rect(16, 66, 52, 102), '.App-toolbar-container': rect(120, 66, 670, 110),
+    '.HintViewer': rect(120, 118, 670, 141), '.layer-ui__wrapper__footer-left': rect(16, 898, 228, 934) }, ...desktopPopovers },
   chat: { board: rect(0, 50, 680, 410), controls: { '.App-toolbar-container': rect(118, 66, 563, 110), '.App-bottom-bar .App-toolbar': rect(14, 348, 666, 396),
     '.mobile-misc-tools-container': rect(643, 130, 680, 231) } },
+  narrowTall: { board: rect(0, 50, 575, 950), controls: { '.App-toolbar-container': rect(65, 66, 510, 110), '.App-bottom-bar .App-toolbar': rect(14, 888, 561, 936),
+    '.mobile-misc-tools-container': rect(538, 130, 575, 232) } },
   phone: { board: rect(0, 50, 390, 844), controls: { '.App-toolbar-container': rect(9, 66, 381, 106), '.App-bottom-bar .App-toolbar': rect(14, 782, 376, 830),
     '.mobile-misc-tools-container': rect(353, 130, 390, 231) } },
 };
-type Layout = { board: Rect; controls: Partial<Record<string, Rect>>; stylePanel?: Rect };
+type Layout = { board: Rect; controls: Partial<Record<string, Rect>>; stylePanel?: Rect; mainMenu?: Rect };
 type Probe = { className: string; style: Record<string, string>; parent?: string; getBoundingClientRect: () => Rect; remove: () => void };
 
 function widgetScript() {
@@ -53,8 +59,11 @@ async function openWidget(drawing: Scene, initial: Layout) {
     selector.split(', ').flatMap(name => control(name) ?? []) };
   const createElement = () => {
     const probe: Probe = { className: '', style: {}, remove: () => { attached.delete(probe); },
-      getBoundingClientRect: () => attached.has(probe) && probe.parent === '.App-menu_top__left' && probe.className.split(' ').includes('App-menu__left') &&
-        layout.stylePanel || rect(0, 0, 0, 0) };
+      getBoundingClientRect: () => {
+        const classes = probe.className.split(' ');
+        const placed = attached.has(probe) && probe.parent === '.App-menu_top__left';
+        return placed && classes.includes('App-menu__left') && layout.stylePanel || placed && classes.includes('dropdown-menu') && layout.mainMenu || rect(0, 0, 0, 0);
+      } };
     return probe;
   };
   let change = () => {}, resized = () => {};
@@ -102,9 +111,9 @@ function expectReadable(drawing: Scene, view: View, layout: Layout) {
   for (const text of [title!, section!]) expect(text.left).toBeGreaterThanOrEqual(layout.stylePanel?.right ?? layout.board.left);
   expect(section!.top).toBeLessThan(layout.controls['.App-bottom-bar .App-toolbar']?.top ?? layout.board.bottom);
 }
-/** The whole title and first section are in view with no control over them, even once the style panel shows. */
+/** The whole title and first section are in view with no control over them, even once the style panel or main menu shows. */
 function fitsClear(drawing: Scene, view: View, layout: Layout) {
-  const controls = [...Object.values(layout.controls), layout.stylePanel].filter(control => control !== undefined);
+  const controls = [...Object.values(layout.controls), layout.stylePanel, layout.mainMenu].filter(control => control !== undefined);
   return onScreen(drawing, view, layout).every(text => text.left >= layout.board.left && text.top >= layout.board.top &&
     text.right <= layout.board.right && text.bottom <= layout.board.bottom && !controls.some(control => covers(control, text)));
 }
@@ -138,19 +147,56 @@ it.each(canvases)('shows the whole title and first section of a %s canvas in a l
 it.each(canvases.flatMap(([name, drawing]) => Object.entries(layouts).map(([size, layout]) => [name, size, drawing, layout as Layout] as const)))(
   'starts a %s canvas at %s size where the style panel shown for a selected tool cannot cover it', async (_name, _size, drawing, layout) => {
     const widget = await openWidget(drawing, layout);
-    const texts = onScreen(drawing, widget.view(), layout);
+    const view = widget.view();
+    const texts = onScreen(drawing, view, layout);
+    const left = Math.round(texts[0]!.left);
+    for (const text of texts) expect(Math.round(text.left)).toBe(left);
     // The same 16px gap as from the other canvas edges: right of the panel on desktop, right of the canvas edge on a phone.
-    for (const text of texts) expect(text.left).toBeCloseTo((layout.stylePanel?.right ?? layout.board.left) + 16);
+    expect(left).toBeGreaterThanOrEqual((layout.stylePanel?.right ?? layout.board.left) + 16);
     if (layout.stylePanel) for (const text of texts) expect(covers(layout.stylePanel, text)).toBe(false);
+    if (!layout.mainMenu) expect(left).toBe(layout.board.left + 16);
+    // The text also starts clear of the main menu unless whole lines then no longer fit at the minimum zoom.
+    else if (left < layout.mainMenu.right + 16) {
+      expect(view.zoom.value).toBe(0.7);
+      expect(Math.max(...texts.map(text => text.right))).toBeGreaterThan(layout.board.right - 16 - 0.01);
+    } else expect(left).toBe(layout.mainMenu.right + 16);
     expect(widget.leftovers()).toBe(0);
   });
 
-it('starts clear of the style panel after a phone-sized panel is expanded', async () => {
+it.each(canvases)('starts a %s canvas clear of the main menu in a large panel', async (_name, drawing) => {
+  for (const text of onScreen(drawing, (await openWidget(drawing, layouts.desktop)).view(), layouts.desktop)) {
+    expect(text.left).toBeCloseTo(layouts.desktop.mainMenu.right + 16);
+  }
+});
+
+it('gives up clearing the main menu only as far as whole lines need', async () => {
+  const drawing = review('Real-time Updates');
+  const [, section] = drawing.elements;
+  // Wide enough at 70% for whole lines 10px left of where the text would clear the main menu.
+  const board = rect(0, 50, layouts.narrowDesktop.mainMenu.right + 16 - 10 + section!.width * 0.7 + 16, 950);
+  const layout = { ...layouts.narrowDesktop, board };
+  const view = (await openWidget(drawing, layout)).view();
+  const texts = onScreen(drawing, view, layout);
+  expect(view.zoom.value).toBe(0.7);
+  expect(texts[0]!.left).toBeCloseTo(layouts.narrowDesktop.mainMenu.right + 6);
+  expect(texts[1]!.right).toBeCloseTo(board.right - 16);
+});
+
+it('keeps text clear of the style panel in a narrow desktop panel, letting long lines continue to the right', async () => {
+  const drawing = review('Real-time Updates');
+  const view = (await openWidget(drawing, layouts.narrowDesktop)).view();
+  const [title, section] = onScreen(drawing, view, layouts.narrowDesktop);
+  expect(view.zoom.value).toBe(0.7);
+  expect(title!.left).toBeCloseTo(layouts.narrowDesktop.stylePanel.right + 16);
+  expect(section!.right).toBeGreaterThan(layouts.narrowDesktop.board.right);
+});
+
+it('starts clear of the style panel and main menu after a phone-sized panel is expanded', async () => {
   const drawing = review('Real-time Updates');
   const widget = await openWidget(drawing, layouts.chat);
   expect(onScreen(drawing, widget.view(), layouts.chat)[0]!.left).toBeCloseTo(16);
   widget.resize(layouts.desktop);
-  expect(onScreen(drawing, widget.view(), layouts.desktop)[0]!.left).toBeCloseTo(layouts.desktop.stylePanel.right + 16);
+  expect(onScreen(drawing, widget.view(), layouts.desktop)[0]!.left).toBeCloseTo(layouts.desktop.mainMenu.right + 16);
 });
 
 it('fits an untouched canvas again when the panel is expanded', async () => {

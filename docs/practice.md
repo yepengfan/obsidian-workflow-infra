@@ -388,11 +388,15 @@ scene in MCP Apps hosts. Keep the active editor open during practice.
 
 A canvas opens with its title clear of the editor controls. On desktop, the text
 also starts to the right of the style panel that Excalidraw shows once a tool or
-element is selected, so picking a tool never covers it. It zooms out to fit
-the first section, but never below 70%, so the text stays readable; in a small
-panel the section continues below or to the right. The view adjusts to the panel
-size until the learner first uses the canvas, then stays where they put it. This
-changes only the view, never the drawing (`src/practice-canvas-view.ts`).
+element is selected, so picking a tool never covers it, and to the right of the
+main menu. It zooms out to fit the first section, but never below 70%, so the
+text stays readable. In a narrow desktop panel the text gives up clearing the
+main menu, which closes after one action, before lines are cut off, but it
+always stays clear of the style panel; lines that still do not fit continue to
+the right, and a long section continues below. Excalidraw uses its phone layout
+below 730 px, with no left panel. The view adjusts to the panel size until the
+learner first uses the canvas, then stays where they put it. This changes only
+the view, never the drawing (`src/practice-canvas-view.ts`).
 
 Before asking another question or requesting a canvas review, apply the stopping rule in sysd-solve. Give the final review immediately when the core flows and selected tradeoffs have been assessed, the learner asks to finish, or verified active time reaches the shortest of the returned `time_limits["system-design"]`, 45 minutes, and any shorter agreed budget. Use the evidence already available and identify any gaps. An idle or paused timer alone does not end the interview. An explicit pause keeps the round resumable.
 Before every coaching turn that depends on new work, ask the learner to click
