@@ -1,14 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { openingViewScript } from './practice-canvas-view.js';
+import { openingViewScript, openingViewStyle } from './practice-canvas-view.js';
 
-const uri = 'ui://practice/design-canvas-v16.html';
+const uri = 'ui://practice/design-canvas-v17.html';
 const mimeType = 'text/html;profile=mcp-app';
 const cdn = 'https://esm.sh';
 const excalidraw = `${cdn}/@excalidraw/excalidraw@0.18.1`;
 export const canvasToolMetadata = { ui: { resourceUri: uri }, 'openai/outputTemplate': uri };
 
 export function registerCanvasWidget(server: McpServer, writesEnabled: boolean) {
-  for (const resourceUri of [uri, 'ui://practice/design-canvas-v15.html', 'ui://practice/design-canvas-v14.html', 'ui://practice/design-canvas-v13.html', 'ui://practice/design-canvas-v12.html', 'ui://practice/design-canvas-v11.html', 'ui://practice/design-canvas-v10.html', 'ui://practice/design-canvas-v9.html', 'ui://practice/design-canvas-v8.html', 'ui://practice/design-canvas-v7.html', 'ui://practice/design-canvas-v6.html', 'ui://practice/design-canvas-v5.html', 'ui://practice/design-canvas-v4.html', 'ui://practice/design-canvas-v3.html', 'ui://practice/design-canvas-v2.html', 'ui://practice/design-canvas-v1.html']) {
+  for (const resourceUri of [uri, 'ui://practice/design-canvas-v16.html', 'ui://practice/design-canvas-v15.html', 'ui://practice/design-canvas-v14.html', 'ui://practice/design-canvas-v13.html', 'ui://practice/design-canvas-v12.html', 'ui://practice/design-canvas-v11.html', 'ui://practice/design-canvas-v10.html', 'ui://practice/design-canvas-v9.html', 'ui://practice/design-canvas-v8.html', 'ui://practice/design-canvas-v7.html', 'ui://practice/design-canvas-v6.html', 'ui://practice/design-canvas-v5.html', 'ui://practice/design-canvas-v4.html', 'ui://practice/design-canvas-v3.html', 'ui://practice/design-canvas-v2.html', 'ui://practice/design-canvas-v1.html']) {
     server.registerResource(resourceUri, resourceUri, { mimeType }, () => ({
       contents: [{ uri: resourceUri, mimeType, text: html(writesEnabled), _meta: { ui: { csp: { resourceDomains: [cdn], connectDomains: [] } },
         'openai/widgetCSP': { resource_domains: [cdn], connect_domains: [] } } }],
@@ -30,6 +30,7 @@ header{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wra
 #elapsed{font-variant-numeric:tabular-nums;white-space:nowrap}
 #review{background:#48439b;color:white;font:inherit;border:0;border-radius:6px;padding:8px 14px}
 #review:disabled{opacity:.55}#board{min-height:0;min-width:0}
+${openingViewStyle}
 </style>
 <header><fieldset id="timer-controls" aria-label="Practice stopwatch" disabled>
 <span>Stopwatch</span><span id="elapsed" role="timer" aria-label="Elapsed time">00:00</span>
