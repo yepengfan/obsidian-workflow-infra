@@ -12,6 +12,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
 - `practice_review` on an SD Blocks item returns `block.points` already ordered
   for rotation; take the scenario's points from the top. Never show the
   learner the chosen points before the attempt ends.
+- Teaching visuals shown in chat during a primer are allowed and expected; the “build a
+  widget” ban does not cover them. Never show them in a placement, review or drawing check.
 - When a primer, debrief or other feedback leads into a drawing check, finish the
   teaching or feedback in chat, ask “Ready to draw?”, and end the turn without opening
   a canvas. Wait for a later affirmative learner reply before opening it. A direct
