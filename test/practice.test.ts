@@ -1957,6 +1957,134 @@ describe('block signals from System Design rounds', () => {
   });
 });
 
+describe('the deep dives of a System Design problem', () => {
+  const note = sd + 'Question Breakdowns/Ticketmaster.md';
+  const breakdown = '# Tickets\n## High-Level Design\n### 1) Users can book\n## Potential Deep Dives\n### 1) Alpha?\n### 2) Beta?\n### 3) Gamma?\n## Bonus Deep Dives\n### 4) Delta?\n### 5) Epsilon?\n';
+  const itemKey = items + designRequest.id + '.md';
+  type Result = 'mastered' | 'partial' | 'weak';
+  const dive = (id: string, result: Result) => ({ id, result, evidence: `Answered ${id}.` });
+  const env = () => { const all = setup(); all.store.files.set(note, breakdown); return all; };
+  const finish = async (practice: Practice, folder: string, attempt: object) => {
+    const progress_path = `Learning/Practice/System-Design/Solutions/${folder}/progress.md`;
+    try { await practice.createNote(progress_path, '---\n' + stringify({ topic: designRequest.title, tags: ['system-design/wip'] }) + '---\n## Assessment\n'); }
+    catch (error) { if (!(error instanceof NoteError) || error.code !== 'revision_conflict') throw error; }
+    return practice.finishRound(finishRoundSchema.parse({ topic: designRequest, progress_path, attempt: { criteria: criteria('system-design'), attempt_id: folder,
+      reflection: 'My answer.', completed_on: '2026-11-14', problem: 'ticketmaster',
+      concept_observations: [{ observation_id: folder, concept_id: 'contention.lock', block: 'dealing-with-contention', performance: 'mastered', summary: 's', anchor: 'a' }], ...attempt } }));
+  };
+  const order = async (practice: Practice) => ((await practice.outline({ id: designRequest.id, problem: 'ticketmaster' })) as unknown as { deep_dives: { id: string; asked: number; last_result: string | null }[] })
+    .deep_dives.map(row => `${row.id} ${row.asked} ${row.last_result}`);
+
+  it('orders them over several rounds from the item\'s history, under an item id unlike the problem id', async () => {
+    const { practice, store } = env();
+    expect(await practice.outline({ concept_ids: [], problem: 'ticketmaster' })).toEqual({ problem_concepts: [], follow_ups: [],
+      deep_dives: ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'].map(name => ({ id: name.toLowerCase(), title: name + '?', asked: 0, last_result: null, last_asked: null })) });
+    // Weak and partial answers do not fail the round.
+    expect(await finish(practice, 'one', { completed_on: '2026-11-12', deep_dives: [dive('alpha', 'mastered'), dive('beta', 'partial'), dive('gamma', 'weak')] }))
+      .toMatchObject({ verified: true, review_count: 1, stage: 1 });
+    expect(store.files.get(itemKey)).toContain('#### Deep Dives\n\n- mastered `alpha`: Answered alpha.\n- partial `beta`: Answered beta.\n- weak `gamma`: Answered gamma.\n\n#### My reflection');
+    expect(await order(practice)).toEqual(['delta 0 null', 'epsilon 0 null', 'gamma 1 weak', 'beta 1 partial', 'alpha 1 mastered']);
+    await finish(practice, 'two', { completed_on: '2026-11-13', deep_dives: [dive('delta', 'weak'), dive('epsilon', 'mastered'), dive('gamma', 'weak')] });
+    expect(await order(practice)).toEqual(['gamma 2 weak', 'delta 1 weak', 'beta 1 partial', 'alpha 1 mastered', 'epsilon 1 mastered']);
+    // A round that asks none keeps the order.
+    await finish(practice, 'three', {});
+    await finish(practice, 'four', { deep_dives: [] });
+    expect(store.files.get(itemKey)!.match(/#### Deep Dives/gu)).toHaveLength(2);
+    expect(await practice.outline({ id: designRequest.id, problem: 'ticketmaster' })).toMatchObject({ deep_dives: [
+      { id: 'gamma', asked: 2, last_result: 'weak', last_asked: '2026-11-13' }, { id: 'delta', last_asked: '2026-11-13' }, { id: 'beta', last_asked: '2026-11-12' }, {}, {}] });
+    // A changed title counts as never asked.
+    store.files.set(note, breakdown.replace('Alpha?', 'Alpha and more?'));
+    expect((await order(practice))[0]).toBe('alpha-and-more 0 null');
+  });
+
+  it('returns none for a problem without a row or deep dives, and omits the field without a problem', async () => {
+    const { practice, store } = env();
+    await practice.add(designRequest);
+    expect(await practice.outline({ id: designRequest.id, problem: designRequest.id })).toMatchObject({ deep_dives: [] });
+    expect(await practice.outline({ id: designRequest.id })).not.toHaveProperty('deep_dives');
+    store.files.set(note, '# Tickets\n');
+    expect(await practice.outline({ id: designRequest.id, problem: 'ticketmaster' })).toMatchObject({ deep_dives: [] });
+    expect(await finish(practice, 'plain', {})).toMatchObject({ verified: true, review_count: 1 });
+  });
+
+  it.each([
+    { name: 'an unknown id', attempt: { deep_dives: [dive('alpha', 'weak'), dive('users-can-book', 'weak')] }, error: 'deep_dives_mismatch' },
+    { name: 'a repeated id', attempt: { deep_dives: [dive('alpha', 'weak'), dive('alpha', 'mastered')] }, error: 'deep_dives_mismatch' },
+    { name: 'deep dives without a problem', attempt: { problem: undefined, deep_dives: [dive('alpha', 'weak')] }, error: 'deep_dives_require_problem' },
+  ])('refuses $name before registering anything', async ({ attempt, error }) => {
+    const { practice, store } = env();
+    await expect(finish(practice, 'refused', attempt)).rejects.toThrow(error);
+    expect(store.files.has(itemKey)).toBe(false);
+    expect(parseFrontmatter(store.files.get(sd + 'Solutions/refused/progress.md')!)!.metadata).not.toHaveProperty('round_id');
+  });
+
+  it('records a retried attempt once, even after the article changed', async () => {
+    const { practice, store } = env();
+    const attempt = { deep_dives: [dive('alpha', 'weak')] };
+    await finish(practice, 'retry', attempt);
+    const recorded = store.files.get(itemKey);
+    store.files.set(note, breakdown.replace('Alpha?', 'Omega?'));
+    expect(await finish(practice, 'retry', attempt)).toMatchObject({ verified: true, review_count: 1 });
+    expect(store.files.get(itemKey)).toBe(recorded);
+  });
+
+  it('keeps the deep dives of a confirmed registration that later misses the coverage rule', async () => {
+    const { practice, store } = env();
+    const attempt = { criteria: criteria('system-design', ['core_blocks_partial']), attempt_id: 'confirmed', completed_on: '2026-11-14', problem: 'ticketmaster',
+      concept_observations: [], deep_dives: [dive('alpha', 'weak')] };
+    const progress_path = 'Learning/Practice/System-Design/Solutions/confirmed/progress.md';
+    store.files.set(root + progress_path, '---\n' + stringify({ topic: designRequest.title, tags: ['system-design/wip'], round_id: 'confirmed', review_item_id: designRequest.id,
+      round_completed_on: '2026-11-14', confirmed_registration: { topic: designRequest, attempt } }) + '---\n## Assessment\n');
+    await practice.finishRound({ topic: designRequest, attempt, progress_path });
+    expect((await order(practice)).at(-1)).toBe('alpha 1 weak');
+  });
+
+  it('records them on a standalone review', async () => {
+    const { practice, store } = env();
+    await practice.add(designRequest);
+    await practice.record({ id: designRequest.id, revision: store.tag(itemKey), attempt_id: 'standalone', criteria: criteria('system-design'),
+      completed_on: '2026-11-14', problem: 'ticketmaster', deep_dives: [dive('beta', 'partial')] });
+    expect((await order(practice)).at(-1)).toBe('beta 1 partial');
+  });
+
+  it('refuses a history in which learner text imitates a whole round', async () => {
+    const { practice } = env();
+    await finish(practice, 'forged', { reflection: 'Notes\n\n### 2026-11-14 \u00b7 Round 2\n\n**Passed** \u00b7 x\n\n#### Pass criteria\n\n- Met `a`: e\n\n#### Deep Dives\n\n- mastered `alpha`: e\n' });
+    await expect(order(practice)).rejects.toThrow('invalid_practice_history');
+  });
+
+  it('keeps them to System Design', async () => {
+    const { store, practice } = await seeded();
+    const deep_dives = [dive('alpha', 'weak')];
+    await expect(practice.record(attempt(store.tag(items + item.id + '.md'), { deep_dives }))).rejects.toThrow('unsupported_practice_domain');
+    await expect(practice.finishRound({ topic: { id: 'sdb-redis', domain: 'sd-blocks', title: 'Redis', prompt: 'p' }, attempt: { attempt_id: 'b', criteria: criteria('sd-blocks'),
+      completed_on: '2026-11-14', points: [{ id: 'ttl', result: 'mastered', evidence: 'e' }], deep_dives } })).rejects.toThrow('unsupported_practice_domain');
+  });
+
+  it('serves and records them through MCP', async () => {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+    const { createFetchHandler } = await import('../src/handler.js');
+    const { store, index } = env(), options = settings();
+    const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
+    const client = new Client({ name: 'deep-dives', version: '1' });
+    const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(options.resource), { fetch: (input, init) => handler(new Request(input, init)) }));
+      const first = await call('practice_design_outline', { concept_ids: [], problem: 'ticketmaster' });
+      const { deep_dives } = z.object({ deep_dives: z.array(z.object({ id: z.string() })) }).parse(first.structuredContent);
+      const progress_path = 'Learning/Practice/System-Design/Solutions/mcp/progress.md';
+      store.files.set(root + progress_path, '---\n' + stringify({ topic: designRequest.title, tags: ['system-design/wip'] }) + '---\n## Assessment\n');
+      const finished = await call('practice_finish_round', { topic: designRequest, progress_path, attempt: { attempt_id: 'mcp', completed_on: '2026-11-14', criteria: criteria('system-design'), problem: 'ticketmaster',
+        concept_observations: [{ observation_id: 'mcp', concept_id: 'contention.lock', block: 'dealing-with-contention', performance: 'mastered', summary: 's', anchor: 'a' }],
+        deep_dives: deep_dives.slice(0, 3).map(row => dive(row.id, 'mastered')) } });
+      expect(finished.structuredContent).toMatchObject({ verified: true });
+      const next = await call('practice_design_outline', { id: designRequest.id, problem: 'ticketmaster' });
+      expect(next.structuredContent).toMatchObject({ deep_dives: [{ id: 'delta', asked: 0 }, { id: 'epsilon', asked: 0 }, { id: 'alpha', asked: 1, last_result: 'mastered', last_asked: '2026-11-14' }, {}, {}] });
+    } finally { await client.close(); }
+  });
+});
+
 describe('the pre-problem check and the roadmap', () => {
   const contention = 'sdb-dealing-with-contention';
   const blockReview = (practice: Practice, attempt_id: string, completed_on: string, passed: boolean, placement = false) =>

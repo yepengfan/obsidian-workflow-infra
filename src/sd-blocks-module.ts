@@ -46,7 +46,7 @@ export class SdBlocksModule implements PracticeModule {
   async add(itemId: string) { itemBlock(await this.blockMap(), itemId); }
 
   async attempt(itemId: string, attempt: ModuleAttempt) {
-    if (attempt.problem !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
+    if (attempt.problem !== undefined || attempt.deep_dives !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
     checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
     checkPointsAnswered(attempt.criteria, attempt.points!);
     return renderPoints(attempt.points!);

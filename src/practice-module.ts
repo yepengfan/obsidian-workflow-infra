@@ -1,3 +1,4 @@
+import type { DeepDiveResult } from './deep-dives.js';
 import type { ConceptObservation } from './design-profile.js';
 import type { CriterionResult } from './srs/criteria.js';
 import type { PracticeDomain } from './practice-domains.js';
@@ -22,7 +23,7 @@ export interface PracticeModule {
   add?(itemId: string): Promise<void>;
   /**
    * Checks a new attempt's module fields, such as SD Blocks `points` or the
-   * System Design `problem`, before any write. Returns a history section
+   * System Design `problem` and `deep_dives`, before any write. Returns a history section
    * recorded after the criteria. Modules without this hook refuse those
    * fields, and a hook refuses the ones it does not use.
    */
@@ -49,6 +50,8 @@ export interface ModuleAttempt {
   readonly points?: readonly BlockPointResult[];
   /** The problem of the block map the attempt solved. */
   readonly problem?: string;
+  /** The problem's own deep dives the attempt asked. */
+  readonly deep_dives?: readonly DeepDiveResult[];
   /** The item's concepts as they will be stored once the attempt is recorded. */
   readonly concept_ids?: readonly string[];
   /**

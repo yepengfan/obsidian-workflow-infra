@@ -11,6 +11,7 @@ import { NoteError } from './paths.js';
 import type { NoteStore, NoteWriter } from './note-store.js';
 import { PracticeError } from './errors.js';
 import { CANVAS_REVIEW_PREFIX, DESIGN_PROFILE, type PracticeDomain, domainSchema, practiceDomains, practiceNoteDomain, validatePracticeWritePath } from './practice-domains.js';
+import { deepDiveResultSchema } from './deep-dives.js';
 import { designSessionTemplate, designSessionSchema } from './design-session.js';
 import { conceptObservationSchema, designOutline, mergeAttemptObservations, parseObservations, renderProfile, upsertObservations, type StoredObservation } from './design-profile.js';
 import { readDesignCanvas, parseScene, writeDesignCanvas } from './design-canvas.js';
@@ -37,7 +38,8 @@ export const recordReviewSchema = z.strictObject({ id: slugSchema, revision: rev
   criteria: z.array(criterionResultSchema).min(1).max(20), reflection: requiredText.optional(),
   completed_on: dateSchema, submission: text.optional(), observations: text.optional(),
   concept_observations: z.array(conceptObservationSchema).max(20).optional(),
-  points: z.array(blockPointResultSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional() });
+  points: z.array(blockPointResultSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional(),
+  deep_dives: z.array(deepDiveResultSchema).max(20).optional() });
 export const finishRoundSchema = z.strictObject({
   topic: addReviewSchema, attempt: recordReviewSchema.omit({ id: true, revision: true }),
   progress_path: z.string().max(1024).optional(),
@@ -105,7 +107,7 @@ export class Practice {
   private async checkAttempt(domain: PracticeDomain, itemId: string, attempt: ModuleAttempt) {
     const module = this.modules[domain];
     if (!module?.attempt) {
-      if (attempt.points?.length || attempt.problem !== undefined) throw new PracticeError('unsupported_practice_domain');
+      if (attempt.points?.length || attempt.problem !== undefined || attempt.deep_dives !== undefined) throw new PracticeError('unsupported_practice_domain');
       return undefined;
     }
     await this.workflows.config(domain);
@@ -198,8 +200,11 @@ export class Practice {
     const check = async (concepts: readonly string[]) => {
       try { return await this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence }); }
       catch (error) {
-        // An exact, already confirmed registration may predate the coverage rule.
-        if (session?.metadata.confirmed_registration && error instanceof PracticeError && error.code === 'core_assessment_incomplete') return undefined;
+        // An exact, already confirmed registration may predate the coverage rule; without its evidence the
+        // check skips that rule and still returns the section to record.
+        if (session?.metadata.confirmed_registration && error instanceof PracticeError && error.code === 'core_assessment_incomplete') {
+          return this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: undefined });
+        }
         throw error;
       }
     };
@@ -336,16 +341,19 @@ export class Practice {
     return { observations: observations.length, rebuilt: true };
   }
 
-  async outline(input: { id?: string; concept_ids?: string[] }) {
+  /** In-scope follow-ups and, for a named `problem`, its own deep dives in asking order. */
+  async outline(input: { id?: string; concept_ids?: string[]; problem?: string }) {
     await this.workflows.config('system-design');
     if ((input.id === undefined) === (input.concept_ids === undefined)) throw new PracticeError('provide_review_or_concepts');
-    let concepts = input.concept_ids ?? [];
+    let concepts = input.concept_ids ?? [], item: { body: string; review_count: number } | undefined;
     if (input.id) {
       const note = await this.items.note(input.id);
       if (note.item.domain !== 'system-design') throw new PracticeError('unsupported_practice_domain');
       concepts = note.item.concept_ids;
+      item = { body: note.body, review_count: note.item.review_count };
     }
-    return designOutline(concepts, await this.assessmentObservations());
+    const deep_dives = input.problem === undefined ? {} : { deep_dives: await this.systemDesign.deepDives(input.problem, item) };
+    return { ...designOutline(concepts, await this.assessmentObservations()), ...deep_dives };
   }
 
   async readNote(path: string) {
