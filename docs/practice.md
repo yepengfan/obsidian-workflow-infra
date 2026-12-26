@@ -136,7 +136,7 @@ practice write tools.
 | `practice_reviews` | Read one domain's complete review queue from the index. An explicit domain is required on every call. |
 | `practice_review` | Return a neutral prompt and revision; feedback phase may include history. An SD Blocks item also returns its block, with points ordered for rotation. |
 | `practice_read_note` | Read one complete bounded Algorithm, System Design or SD Blocks note and its revision for a potential edit. |
-| `practice_design_outline` | Return in-scope follow-ups and canonical evidence; see [System Design evidence](#system-design-evidence). |
+| `practice_design_outline` | Return in-scope follow-ups and canonical evidence; see [System Design evidence](#system-design-evidence). With `problem`, also the problem's own deep dives in asking order; see [Deep dives](#deep-dives). |
 | `practice_design_preflight` | Return a problem's blocks with their SD Blocks reviews and gaps; see [Pre-problem check and roadmap](#pre-problem-check-and-roadmap). |
 | `practice_design_template` | Draft unsaved session progress, Excalidraw files and native `canvas.drawing` data for a new System Design topic. |
 | `practice_design_canvas` | Read the exact selected session or block review canvas as native drawing data, with its source revision; supports plain JSON and legacy compressed-json without saving. |
@@ -646,6 +646,37 @@ only the System Design module receives; the shared module ports stay read-only.
 - Once any observation is tagged, `Profile.md` groups concepts under
   `## Block: <id>` by their latest tagged observation, with untagged concepts
   under `## Other concepts`. Without tags it keeps the flat layout.
+
+## Deep dives
+
+A problem's own deep dives all get asked over several rounds, at most three per
+round. `src/deep-dives.ts` holds the rules; `src/examined-results.ts` holds the
+history section and the rotation it shares with SD Blocks points.
+
+- The server reads them from the breakdown note linked by the problem's row in
+  `Blocks.md`: every `### N) title` heading inside a `##` section whose heading
+  contains "Deep Dives". Other headings and code fences are ignored. There is no
+  separate list to maintain.
+- A deep dive's `id` is a slug of its title without the number. A title too long
+  for a slug, or with non-Latin letters, ends with a hash of the title, and a
+  repeated slug gets a numeric suffix. Clients copy ids and never build them.
+  Records match by id, so a title changed by a new clipping counts as never asked.
+- `practice_design_outline` with `problem` returns `deep_dives`, each
+  `{id, title, asked, last_result, last_asked}`, in asking order: never asked, then
+  last answered weak, partial and mastered, each least recently asked first.
+  History comes from the review item `id`; with `concept_ids` nothing has been
+  asked. The item id is never derived from the problem id. The list is empty for a
+  problem without a row or a note without deep dives. A history whose rounds do not
+  match the item's `review_count` is refused with `invalid_practice_history`.
+- An attempt may carry `deep_dives`, one `{id, result, evidence}` per deep dive
+  asked. It needs `problem` (`deep_dives_require_problem`), and each id must be one
+  of the problem's, once (`deep_dives_mismatch`), checked before any write. They are
+  stored as a `#### Deep Dives` section after the criteria and read back only from
+  that section, never from learner text. Older rounds have none and count as
+  nothing asked. Other modules refuse the field.
+- They never decide the result: neither an unasked nor a weak deep dive fails a
+  round. The server does not enforce the limit of three, so a round that asked more
+  can still be recorded truthfully.
 
 ## Pre-problem check and roadmap
 

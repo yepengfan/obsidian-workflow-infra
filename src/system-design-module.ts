@@ -1,4 +1,5 @@
-import type { BlockMap } from './block-map.js';
+import type { BlockMap, Problem } from './block-map.js';
+import { checkDeepDives, deepDiveRotation, parseDeepDives, renderDeepDives } from './deep-dives.js';
 import { checkCoreBlocks, checkCoreConcepts, checkObservationBlocks, weakBlocks } from './design-blocks.js';
 import { blockGap, type BlockReview, findProblem, parseRoadmap, roadmapProgress } from './design-preflight.js';
 import { OperationError, PracticeError } from './errors.js';
@@ -7,6 +8,7 @@ import { practiceDomains } from './practice-domains.js';
 import type { ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals } from './practice-module.js';
 import { parsePracticeNote } from './practice-note.js';
 import { blockItemId } from './sd-blocks.js';
+import { parseHistory } from './srs/history.js';
 import { addDays } from './srs/schedule.js';
 
 const MODULE = practiceDomains['system-design'].module;
@@ -31,7 +33,8 @@ export interface BlockSignal { block: string; item_id: string; result: 'pulled_f
  * map: block-tagged observations, the problem's core blocks, the signal that
  * brings a weakly answered block's review forward, the review state of a
  * problem's blocks before it starts, and the next problem of the learning
- * roadmap. Signals and item states go through the core's public interface;
+ * roadmap. It also orders and records the problem's own deep dives, read from
+ * its breakdown note. Signals and item states go through the core's public interface;
  * this module never calls SD Blocks.
  */
 export class SystemDesignModule implements PracticeModule {
@@ -106,10 +109,28 @@ export class SystemDesignModule implements PracticeModule {
     }
   }
 
+  private async problemDeepDives(row: Problem) { return parseDeepDives((await this.ports.read(row.note)).text); }
+
+  /**
+   * A problem's own deep dives in the order the next round should ask them,
+   * with the history of its review item, or none before the item exists. Empty
+   * for a problem without a row or a note without deep dives.
+   */
+  async deepDives(problem: string, item?: { body: string; review_count: number }) {
+    const row = findProblem(await this.blockMap(), { problem });
+    const dives = row ? await this.problemDeepDives(row) : [];
+    if (!dives.length) return [];
+    const history = item ? parseHistory(item.body) : [];
+    // Learner text that imitates a whole entry must not count as a round.
+    if (item && history.length !== item.review_count) throw new PracticeError('invalid_practice_history');
+    return deepDiveRotation(dives, history);
+  }
+
   async attempt(_itemId: string, attempt: ModuleAttempt) {
     if (attempt.points?.length) throw new PracticeError('unsupported_practice_domain');
     // The round's evidence as the session stores it; a standalone review has none, so its judgment is not checked.
     const evidence = attempt.concept_observations;
+    if (attempt.deep_dives !== undefined && attempt.problem === undefined) throw new PracticeError('deep_dives_require_problem');
     // Without a problem row, the item's concepts are its core blocks; that check needs no map.
     if (attempt.problem === undefined) {
       if (evidence?.some(observation => observation.block !== undefined)) checkObservationBlocks(await this.blockMap(), evidence);
@@ -118,9 +139,12 @@ export class SystemDesignModule implements PracticeModule {
     }
     const map = await this.blockMap();
     if (evidence) checkObservationBlocks(map, evidence);
-    if (!map.problems.some(problem => problem.id === attempt.problem)) throw new PracticeError('unknown_problem');
+    const row = findProblem(map, { problem: attempt.problem });
+    if (!row) throw new PracticeError('unknown_problem');
     if (evidence) checkCoreBlocks(map, attempt.problem, attempt.criteria, evidence);
-    return undefined;
+    if (!attempt.deep_dives?.length) return undefined;
+    checkDeepDives(await this.problemDeepDives(row), attempt.deep_dives);
+    return renderDeepDives(attempt.deep_dives);
   }
 
   /**

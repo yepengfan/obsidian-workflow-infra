@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Block, BlockMap } from './block-map.js';
 import { textCanvas } from './design-canvas.js';
 import { PracticeError } from './errors.js';
+import { examinedResultSchema, examinedRotation, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
 import { practiceDomains } from './practice-domains.js';
 import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import type { HistoryEntry } from './srs/history.js';
@@ -13,14 +14,9 @@ import type { HistoryEntry } from './srs/history.js';
  */
 
 const ITEM_PREFIX = 'sdb-';
-const RESULTS = ['mastered', 'partial', 'weak'] as const;
-type PointResult = (typeof RESULTS)[number];
+const HEADING = 'Points';
 
-export const blockPointResultSchema = z.strictObject({
-  id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(64),
-  result: z.enum(RESULTS),
-  evidence: z.string().max(2000).refine(value => value.trim().length > 0),
-});
+export const blockPointResultSchema = examinedResultSchema(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(64));
 export type BlockPointResult = z.infer<typeof blockPointResultSchema>;
 
 export const blockItemId = (block: string) => ITEM_PREFIX + block;
@@ -35,8 +31,7 @@ export function itemBlock(map: BlockMap, itemId: string): Block {
 /** Checks that an attempt judged one or more of the block's points, once each. */
 export function checkPoints(block: Block, points: readonly BlockPointResult[] | undefined) {
   if (!points?.length) throw new PracticeError('block_points_required');
-  const ids = points.map(point => point.id);
-  if (new Set(ids).size !== ids.length || ids.some(id => !block.points.some(point => point.id === id))) throw new PracticeError('block_points_mismatch');
+  if (!matchesTargets(block.points, points)) throw new PracticeError('block_points_mismatch');
 }
 
 /** `points_answered`, when the module judges it, must be met exactly when every examined point was mastered. */
@@ -45,57 +40,21 @@ export function checkPointsAnswered(criteria: readonly { id: string; met: boolea
   if (answered && answered.met !== points.every(point => point.result === 'mastered')) throw new PracticeError('points_answered_mismatch');
 }
 
-const HEADING = '#### Points';
-const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim();
-
-/** The history section that records the examined points; `pointHistory` reads it back. */
-export function renderPoints(points: readonly BlockPointResult[]) {
-  return `${HEADING}\n\n${points.map(point => `- ${point.result} \`${point.id}\`: ${oneLine(point.evidence)}`).join('\n')}\n`;
-}
-
-/** The points one entry examined, read only from its own Points section, before any learner text. */
-function entryPoints(entry: HistoryEntry) {
-  const start = entry.text.indexOf(`\n${HEADING}\n`);
-  const learnerText = entry.text.search(/^#### (?:My reflection|Submission|Feedback)$/mu);
-  if (start < 0 || (learnerText >= 0 && learnerText < start)) return [];
-  const rest = entry.text.slice(start + HEADING.length + 2);
-  const end = rest.search(/^#{1,4} /mu);
-  return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^- (mastered|partial|weak) `([a-z0-9-]+)`: /gmu)]
-    .map(match => ({ id: match[2]!, result: match[1] as PointResult }));
-}
+/** The history section that records the examined points; `pointRotation` reads it back. */
+export const renderPoints = (points: readonly BlockPointResult[]) => renderExamined(HEADING, points);
 
 export interface PointRotation {
   id: string; text: string;
   /** How many reviews examined the point. */
   examined: number;
-  last_result: PointResult | null;
+  last_result: ExaminedResult | null;
   last_examined: string | null;
 }
 
-/**
- * The block's points in the order the next review should examine them:
- * points never examined, then those last answered weak, then partial, then
- * mastered; within each, the least recently examined first, then map order.
- * Recency follows the history's entry order, so two reviews on one day keep
- * their order.
- */
+/** The block's points in the order the next review should examine them; see `examinedRotation`. */
 export function pointRotation(block: Block, history: readonly HistoryEntry[]): PointRotation[] {
-  const state = new Map(block.points.map(point => [point.id, { id: point.id, text: point.text, examined: 0,
-    last_result: null as PointResult | null, last_examined: null as string | null }]));
-  const lastEntry = new Map<string, number>();
-  history.forEach((entry, index) => {
-    for (const point of entryPoints(entry)) {
-      const current = state.get(point.id);
-      // A point removed from the map keeps its history but is no longer examined.
-      if (!current) continue;
-      Object.assign(current, { examined: current.examined + 1, last_result: point.result, last_examined: entry.date });
-      lastEntry.set(point.id, index);
-    }
-  });
-  const rank = (point: PointRotation) => point.last_result === null ? -1 : RESULTS.length - 1 - RESULTS.indexOf(point.last_result);
-  const order = block.points.map(point => point.id);
-  return [...state.values()].sort((a, b) => rank(a) - rank(b) || (lastEntry.get(a.id) ?? -1) - (lastEntry.get(b.id) ?? -1) ||
-    order.indexOf(a.id) - order.indexOf(b.id));
+  return examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
+    ({ id: target.id, text: target.text, examined: count, last_result, last_examined: last_date }));
 }
 
 export interface BlockItemState { id: string; status: string; stage: number; next_review: string | null }
