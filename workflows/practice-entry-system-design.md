@@ -139,6 +139,9 @@ or register a review, change a due date or invent a separate failed criterion. O
 resume start with outstanding questions. If `core_assessment_incomplete` is returned,
 use this checkpoint path; do not say evidence was saved until the checkpoint succeeds.
 Other independently established unmet criteria still apply.
+Decide this before showing the best solution: when a required block or concept has no
+learner evidence, none is weak and every other criterion is met, the round is a
+checkpoint, not a graded attempt.
 
 ### System Design attempts
 
