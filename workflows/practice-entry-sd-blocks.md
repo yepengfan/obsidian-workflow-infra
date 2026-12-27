@@ -59,10 +59,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
   After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
-  graded gaps from extra advice; do not invent gaps. After the
-  gaps, add **Best solution**: the best solution and how the learner's answer differs
-  from it. Together these are the attempt's `observations`: show them once in this preview
-  and save the same text, separate from the learner's verbatim reflection.
+  graded gaps from extra advice; do not invent gaps. After the gaps, add
+  **Best solution**: the best solution and how the learner's answer differs from it.
+  Together these are the attempt's `observations`: show them once in this preview and
+  save the same text, separate from the learner's verbatim reflection.
 - Follow with **Proposed record — nothing saved yet**. Show the canvas path, its source
   and contents, the item and attempt details, completion date, placement if applicable,
   scenario, point results and evidence, criteria and evidence, any supplied reflection,

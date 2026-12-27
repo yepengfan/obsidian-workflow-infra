@@ -112,7 +112,10 @@ sysd-solve **Step 6** owns which deep dives a round asks and how. Through MCP:
   These results never change a pass criterion by themselves.
 - In the debrief name the asked deep dives with their results, and give the coverage only
   as a count, such as "3 of 7 covered": those with `asked` above 0 plus the ones first
-  asked in this round. Never list the ones not asked.
+  asked in this round. Never name or list the ones not asked. One exception, only after
+  the attempt ends: when something the learner drew or said there fails an agreed
+  requirement, explain that problem and the best approach. It gets no deep-dive result,
+  and a later round still asks it.
 - When `deep_dives` is empty or the problem has no row, use the Step 6 fallback and omit
   `attempt.deep_dives`.
 
