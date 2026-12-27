@@ -13,7 +13,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   for rotation; take the scenario's points from the top. Never show the
   learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer are allowed and expected; the “build a
-  widget” ban does not cover them. Never show them in a placement, review or drawing check.
+  widget” ban does not cover them. Never show them in a placement, review or drawing
+  check, except to show the best solution after the results.
 - When a primer, debrief or other feedback leads into a drawing check, finish the
   teaching or feedback in chat, ask “Ready to draw?”, and end the turn without opening
   a canvas. Wait for a later affirmative learner reply before opening it. A direct
@@ -58,8 +59,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
   After reflection is supplied or skipped, show the **full proposed save in chat** before
   requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
   gap, say what the learner demonstrated and what to do differently next time. Distinguish
-  graded gaps from extra advice; do not invent gaps. These are the attempt's `observations`:
-  show them once and save the same text, separate from the learner's verbatim reflection.
+  graded gaps from extra advice; do not invent gaps. After the
+  gaps, add **Best solution**: the best solution and how the learner's answer differs
+  from it. Together these are the attempt's `observations`: show them once in this preview
+  and save the same text, separate from the learner's verbatim reflection.
 - Follow with **Proposed record — nothing saved yet**. Show the canvas path, its source
   and contents, the item and attempt details, completion date, placement if applicable,
   scenario, point results and evidence, criteria and evidence, any supplied reflection,
