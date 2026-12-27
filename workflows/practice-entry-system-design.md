@@ -4,11 +4,14 @@ These rules apply when the selected domain is system-design. They replace local
 shell/file/script steps and automatic writes in the upstream skill.
 
 - Use the six-step Delivery Framework: Requirements, Core Entities, API, Data
-  Flow, High-Level Design, Deep Dives. Guide the learner without revealing a full
-  architecture unless explicitly requested. The learner's solution lives in the
+  Flow, High-Level Design, Deep Dives. Before the results, guide the learner without
+  revealing a full architecture unless explicitly requested. The learner's solution lives in the
   Excalidraw canvas. Chat provides interview questions, hints and canvas feedback;
-  do not replace the solution with Mermaid or a prose answer in chat. These canvas
-  rules override the upstream Mermaid and text-submission instructions.
+  during the attempt do not replace the solution with Mermaid or a prose answer in
+  chat. These canvas rules override the upstream Mermaid and text-submission
+  instructions. After the results of a graded attempt, never at a checkpoint with
+  objectives **Not assessed**, show the best solution as a drawing or code in
+  chat; it never replaces the learner's canvas.
 - Let the learner finish their Step 5 walkthrough. Use the canvas to trace each agreed functional requirement through the baseline components. Ask about a missing functional path if needed. Use the private assessment objectives from sysd-solve: assess essential concepts and technology choices in Step 5 and at most three deep dives in Step 6, chosen as described in **The problem's own deep dives** below. Credit evidence already on the canvas or in the conversation.
 - Browse `Learning/Practice/System-Design/Solutions/` with `list_notes`, one bounded
   catalog page at a time. Filter metadata folder names before opening relevant
@@ -110,7 +113,10 @@ sysd-solve **Step 6** owns which deep dives a round asks and how. Through MCP:
   These results never change a pass criterion by themselves.
 - In the debrief name the asked deep dives with their results, and give the coverage only
   as a count, such as "3 of 7 covered": those with `asked` above 0 plus the ones first
-  asked in this round. Never list the ones not asked.
+  asked in this round. Never name or list the ones not asked. One exception, only after
+  a graded attempt ends: when something the learner drew or said there fails an agreed
+  requirement, explain that problem and the best approach. It gets no deep-dive result,
+  and a later round still asks it.
 - When `deep_dives` is empty or the problem has no row, use the Step 6 fallback and omit
   `attempt.deep_dives`.
 
@@ -133,6 +139,9 @@ or register a review, change a due date or invent a separate failed criterion. O
 resume start with outstanding questions. If `core_assessment_incomplete` is returned,
 use this checkpoint path; do not say evidence was saved until the checkpoint succeeds.
 Other independently established unmet criteria still apply.
+Decide this before showing the best solution: when a required block or concept has no
+learner evidence, none is weak and every other criterion is met, the round is a
+checkpoint, not a graded attempt.
 
 ### System Design attempts
 

@@ -27,6 +27,12 @@ text reply to one concise question; do not invent action links or build a widget
 content, such as submitted code or the words of a reflection, free-form. A selection authorizes only the
 named action, not an unrelated save.
 
+A primer prediction question is an exception to the native choice rule and to the bans on
+action links and widgets: the question and its labelled choices always stay in the visual,
+beside the drawing. When the client lets the visual send a message to the chat, its choices
+send the answer; do not open the native tool as well. Otherwise collect only the letter,
+right after the visual, with the native choice tool when there is one, or as a short text reply.
+
 Use neutral prompts until the independent submission ends. Keep learner
 reflections verbatim. For every ended practice round in every domain, invite an optional
 reflection. Whether to reflect is a choice; only the reflection itself is free-form.
