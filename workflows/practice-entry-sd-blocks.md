@@ -14,7 +14,7 @@ These rules replace local file steps in the upstream SD Blocks skill.
   learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer are allowed and expected; the “build a
   widget” ban does not cover them. Never show them in a placement, review or drawing
-  check, except to show the best solution after the results.
+  check, except to show the best solution after the results of a fully assessed round.
 - When a primer, debrief or other feedback leads into a drawing check, finish the
   teaching or feedback in chat, ask “Ready to draw?”, and end the turn without opening
   a canvas. Wait for a later affirmative learner reply before opening it. A direct
