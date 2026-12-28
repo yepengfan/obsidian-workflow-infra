@@ -10,8 +10,9 @@ shell/file/script steps and automatic writes in the upstream skill.
   during the attempt do not replace the solution with Mermaid or a prose answer in
   chat. These canvas rules override the upstream Mermaid and text-submission
   instructions. After the results of a graded attempt, never at a checkpoint with
-  objectives **Not assessed**, show the best solution as a drawing or code in
-  chat; it never replaces the learner's canvas.
+  objectives **Not assessed**, show the best solution in chat with a drawing
+  or code as Markdown text, and put the same text in the save preview and
+  `observations`, not a summary; it never replaces the learner's canvas.
 - Let the learner finish their Step 5 walkthrough. Use the canvas to trace each agreed functional requirement through the baseline components. Ask about a missing functional path if needed. Use the private assessment objectives from sysd-solve: assess essential concepts and technology choices in Step 5 and at most three deep dives in Step 6, chosen as described in **The problem's own deep dives** below. Credit evidence already on the canvas or in the conversation.
 - Browse `Learning/Practice/System-Design/Solutions/` with `list_notes`, one bounded
   catalog page at a time. Filter metadata folder names before opening relevant
