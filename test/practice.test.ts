@@ -186,7 +186,7 @@ describe('practice storage behavior', () => {
     expect(result.domains).toEqual(['algorithm', 'system-design', 'sd-blocks']); expect(result.selected_domain).toBe('algorithm');
     expect(result.source_commit).toBe(bundle.sourceCommit); expect(result.schedule.intervals).toEqual([1, 3, 7, 14, 30]);
     expect(result.pass_criteria.algorithm!.map(criterion => criterion.id)).toEqual(['no_substantive_help', 'tests_pass']);
-    for (const path of ['.agents/skills/algo-solve/SKILL.md', '.agents/skills/sd-blocks/SKILL.md'] as const) {
+    for (const path of ['.agents/skills/algo-solve/SKILL.md', '.agents/skills/sysd-solve/SKILL.md', '.agents/skills/sd-blocks/SKILL.md'] as const) {
       let document = await practice.instruction(path, 0);
       let text = document.text;
       while (document.next_offset !== undefined) {
@@ -1525,6 +1525,32 @@ it.each([
   expect(await practice.rebuildDesignProfile()).toMatchObject({ rebuilt: true, observations: 1 });
   expect(parseObservations(store.files.get(profile)!)).toMatchObject([{ observation_id: 'current-answer', date: '2026-11-14' }]);
   expect(store.files.get(root + otherPath)).toBe(before.get(root + otherPath));
+});
+
+it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, with its drawing and code, exactly as sent through MCP', async domain => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const { createFetchHandler } = await import('../src/handler.js');
+  const { store, index } = setup(), options = settings();
+  const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
+  const client = new Client({ name: 'best-solution', version: '1' });
+  const observations = ['**Missed / to review next time**', '', '- Retry after a lost race.', '', '**Best solution**', '',
+    '```text', 'Client ──▶ API ──▶ Postgres', '            │         ▲', '            └─▶ Redis ┘  (hold, TTL 10 min)', '', '### not a heading', '```', '',
+    '```sql', 'UPDATE seats', "   SET holder = $1, version = version + 1", ' WHERE id = $2 AND version = $3;  -- 0 rows: retry', '```', '',
+    'Yours locks the row, which is the better choice when most requests conflict.', '', 'Source: [[Dealing with Contention]]; the TTL is my own judgment.'].join('\n');
+  const progress_path = 'Learning/Practice/System-Design/Solutions/best/progress.md';
+  store.files.set(root + progress_path, '---\n' + stringify({ topic: designRequest.title, tags: ['system-design/wip'] }) + '---\n## Assessment\n');
+  const round = { attempt_id: 'best-solution', completed_on: '2026-11-14', criteria: criteria(domain), observations };
+  const input = domain === 'system-design'
+    ? { topic: designRequest, progress_path, attempt: { ...round, concept_observations: [{ observation_id: 'best', concept_id: 'contention.lock', block: 'dealing-with-contention', performance: 'mastered', summary: 's', anchor: 'a' }], problem: 'ticketmaster' } }
+    : { topic: { id: 'sdb-dealing-with-contention', domain, title: 'Dealing with Contention', prompt: 'Review it in a fresh scenario.' },
+      attempt: { ...round, points: [{ id: 'occ', result: 'mastered', evidence: 'Drew a version check.' }] } };
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(options.resource), { fetch: (request, init) => handler(new Request(request, init)) }));
+    const finished = await client.callTool({ name: 'practice_finish_round', arguments: input });
+    expect(finished.structuredContent).toMatchObject({ verified: true, review_count: 1 });
+    expect(store.files.get(items + input.topic.id + '.md')!.split('\n#### Feedback\n\n')[1]).toBe(observations + '\n');
+  } finally { await client.close(); }
 });
 
 describe('SD Blocks', () => {
