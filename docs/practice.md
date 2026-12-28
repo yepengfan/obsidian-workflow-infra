@@ -132,7 +132,7 @@ practice write tools.
 | Tool | Behavior |
 | --- | --- |
 | `practice` | With no domain, discover availability and return an overview or sole-domain workflow. With an explicit domain, return its guarded workflow. |
-| `practice_instruction` | Read a bounded chunk of one packaged instruction document. |
+| `practice_instruction` | Read a bounded chunk of one packaged instruction document. Continue from `next_offset` until `complete` is true. |
 | `practice_reviews` | Read one domain's complete review queue from the index. An explicit domain is required on every call. |
 | `practice_review` | Return a neutral prompt and revision; feedback phase may include history. An SD Blocks item also returns its block, with points ordered for rotation. |
 | `practice_read_note` | Read one complete bounded Algorithm, System Design or SD Blocks note and its revision for a potential edit. |
