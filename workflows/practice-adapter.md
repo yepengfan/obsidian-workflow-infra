@@ -27,15 +27,18 @@ text reply to one concise question; do not invent action links or build a widget
 content, such as submitted code or the words of a reflection, free-form. A selection authorizes only the
 named action, not an unrelated save.
 
-A primer prediction question is an exception to the native choice rule and to the bans on
-action links and widgets: the question and its labelled choices always stay in the visual,
-beside the drawing. When the client lets the visual send a message to the chat, its choices
-send the answer; do not open the native tool as well. Otherwise collect only the letter,
-right after the visual, with the native choice tool when there is one, or as a short text reply.
+A primer question, asked after the point has been taught and demonstrated, is an exception
+to the native choice rule and to the bans on action links and widgets: the question and
+its labelled choices always stay in the visual, beside the drawing. When the client lets
+the visual send a message to the chat, its choices send the answer; do not open the native
+tool as well. Otherwise collect only the letter, right after the visual, with the native
+choice tool when there is one, or as a short text reply.
 
-Use neutral prompts until the independent submission ends. Keep learner
+Use neutral prompts until the independent submission ends. In a primer this starts at the
+drawing check; before it, explain and demonstrate each point in full. Keep learner
 reflections verbatim. For every ended practice round in every domain, invite an optional
-reflection. Whether to reflect is a choice; only the reflection itself is free-form.
+reflection. A primer stopped before its drawing check is not an ended round: ask for no
+reflection and offer no save. Whether to reflect is a choice; only the reflection itself is free-form.
 If the learner already supplied or explicitly skipped it this round, do not ask again.
 Otherwise invoke the session's native choice tool with **Skip reflection** and
 **Add a reflection**. Do not end the debrief with only a prose question when that tool

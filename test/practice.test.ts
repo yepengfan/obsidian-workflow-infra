@@ -186,12 +186,16 @@ describe('practice storage behavior', () => {
     expect(result.domains).toEqual(['algorithm', 'system-design', 'sd-blocks']); expect(result.selected_domain).toBe('algorithm');
     expect(result.source_commit).toBe(bundle.sourceCommit); expect(result.schedule.intervals).toEqual([1, 3, 7, 14, 30]);
     expect(result.pass_criteria.algorithm!.map(criterion => criterion.id)).toEqual(['no_substantive_help', 'tests_pass']);
-    let document = await practice.instruction('.agents/skills/algo-solve/SKILL.md', 0);
-    let text = document.text;
-    while (document.next_offset !== undefined) {
-      document = await practice.instruction(document.path, document.next_offset); text += document.text;
+    for (const path of ['.agents/skills/algo-solve/SKILL.md', '.agents/skills/sd-blocks/SKILL.md'] as const) {
+      let document = await practice.instruction(path, 0);
+      let text = document.text;
+      while (document.next_offset !== undefined) {
+        expect(document.complete).toBe(false);
+        document = await practice.instruction(path, document.next_offset); text += document.text;
+      }
+      expect(document.complete).toBe(true); expect(text).toBe(bundle.documents[path].text);
     }
-    expect(text).toBe(bundle.documents['.agents/skills/algo-solve/SKILL.md'].text); expect(store.writes).toHaveLength(0);
+    expect(store.writes).toHaveLength(0);
     store.files.set(configPath, moduleText.replace('enabled: true', 'enabled: false'));
     await expect(practice.workflow()).rejects.toThrow('practice_module_disabled');
   });
