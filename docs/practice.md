@@ -488,8 +488,8 @@ error with its line in the availability report. Other domains are unaffected.
   examined, then last answered weak, partial and mastered, each least recently
   examined first, by the order of the history entries. Points are read only from each entry's own Points section,
   before any learner text.
-- The consumer sets `placement_interval: 14`, so a familiar block's passed
-  placement review starts at stage 4.
+- The consumer sets `placement_interval: 14`, so a block whose learner chose
+  **Test me now** in triage starts at stage 4 when that placement review passes.
 - Review canvases are written only to
   `Learning/Practice/System-Design/Blocks/Reviews/*/*.excalidraw.md`, through
   the same stage and save tools as session canvases. This is the module's only
