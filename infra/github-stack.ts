@@ -26,6 +26,10 @@ export class GitHubTrustStack extends Stack {
     }, 'sts:AssumeRoleWithWebIdentity');
     const plan = new iam.Role(this, 'PlanRole', { roleName: github.planRoleName, assumedBy: principal('production-plan'), maxSessionDuration: Duration.hours(1) });
     const apply = new iam.Role(this, 'DeployRole', { roleName: github.deployRoleName, assumedBy: principal('production'), maxSessionDuration: Duration.hours(1) });
+    // Practice-rule updates deploy without a reviewer (docs/github-actions.md). This
+    // role runs only application change sets; storage always needs DeployRole.
+    const autoApply = new iam.Role(this, 'AutoDeployRole', { roleName: github.autoDeployRoleName, assumedBy: principal('production-auto'), maxSessionDuration: Duration.hours(1) });
+    const deployers = [apply, autoApply];
     const stackArn = `arn:${this.partition}:cloudformation:${this.region}:${this.account}:stack/${STORAGE_STACK_NAME}/*`;
     const bucketArns = [storage.buckets.vault.name, storage.buckets.library.name]
       .map((name) => `arn:${this.partition}:s3:::${name}`);
@@ -116,18 +120,20 @@ export class GitHubTrustStack extends Stack {
       'cognito-idp:CreateManagedLoginBranding', 'cognito-idp:DescribeManagedLoginBranding',
       'cognito-idp:UpdateManagedLoginBranding', 'cognito-idp:DeleteManagedLoginBranding',
     ], resources: [poolArn], conditions: { StringEquals: { 'aws:ResourceTag/Project': project } } }));
-    grantMcpRuntime(this, storage, deployment, mcpExecution, apply, bucketReadActions);
+    grantMcpRuntime(this, storage, deployment, mcpExecution, deployers, bucketReadActions);
     const codeBucket = `arn:${this.partition}:s3:::${deployment.codeBucketName}`;
     const codeObjects = `${codeBucket}/${deployment.codePrefix}*`;
     mcpExecution.addToPolicy(new iam.PolicyStatement({ actions: ['s3:PutLifecycleConfiguration'], resources: [codeBucket] }));
-    apply.addToPolicy(new iam.PolicyStatement({ actions: ['s3:GetObjectTagging', 's3:GetObjectVersionTagging',
-      's3:PutObjectTagging', 's3:PutObjectVersionTagging'], resources: [codeObjects] }));
+    for (const role of deployers) {
+      role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:GetObjectTagging', 's3:GetObjectVersionTagging',
+        's3:PutObjectTagging', 's3:PutObjectVersionTagging'], resources: [codeObjects] }));
+    }
     // Scheduled data retention is separate from Plan/Deploy. The existing main-only
     // environment provides OIDC; this role cannot access notes or manage infrastructure.
     const cleanup = new iam.Role(this, 'CodeRetentionRole', { roleName: github.codeRetentionRoleName,
       assumedBy: principal('production-plan'), maxSessionDuration: Duration.hours(1) });
     const parameterArn = `arn:${this.partition}:ssm:${this.region}:${this.account}:parameter/obsidian-mcp/prod`;
-    for (const role of [plan, apply]) {
+    for (const role of [plan, ...deployers]) {
       role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`${parameterArn}/storage`, `${parameterArn}/app`] }));
     }
     cleanup.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`${parameterArn}/storage`] }));
@@ -140,7 +146,7 @@ export class GitHubTrustStack extends Stack {
     cleanup.addToPolicy(new iam.PolicyStatement({ actions: ['lambda:GetFunctionConfiguration'],
       resources: [`arn:${this.partition}:lambda:${this.region}:${this.account}:function:${deployment.functionName}`] }));
     const changeSetNames = ['obsidian-storage-*', `arn:${this.partition}:cloudformation:${this.region}:${this.account}:changeSet/obsidian-storage-*/*`];
-    for (const role of [plan, apply]) {
+    for (const role of [plan, ...deployers]) {
       role.addToPolicy(new iam.PolicyStatement({
         actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:DescribeStackResources', 'cloudformation:DescribeChangeSet', 'cloudformation:GetTemplate'],
         resources: [stackArn],
@@ -172,11 +178,14 @@ export class GitHubTrustStack extends Stack {
       actions: ['cloudformation:ExecuteChangeSet'], resources: [stackArn],
       conditions: { StringLike: { 'cloudformation:ChangeSetName': changeSetNames } },
     }));
-    apply.addToPolicy(new iam.PolicyStatement({ actions: ['cloudformation:UpdateTerminationProtection', 'cloudformation:DetectStackDrift', 'cloudformation:DetectStackResourceDrift', 'cloudformation:DescribeStackResourceDrifts'], resources: [stackArn] }));
-    apply.addToPolicy(new iam.PolicyStatement({ actions: ['cloudformation:DescribeStackDriftDetectionStatus', 'cloudformation:BatchDescribeTypeConfigurations'], resources: ['*'] }));
+    for (const role of deployers) {
+      // Both paths check storage drift after Apply; only DeployRole changes the storage stack.
+      role.addToPolicy(new iam.PolicyStatement({ actions: [...(role === apply ? ['cloudformation:UpdateTerminationProtection'] : []), 'cloudformation:DetectStackDrift', 'cloudformation:DetectStackResourceDrift', 'cloudformation:DescribeStackResourceDrifts'], resources: [stackArn] }));
+      role.addToPolicy(new iam.PolicyStatement({ actions: ['cloudformation:DescribeStackDriftDetectionStatus', 'cloudformation:BatchDescribeTypeConfigurations'], resources: ['*'] }));
+    }
     const mcpStackArn = `arn:${this.partition}:cloudformation:${this.region}:${this.account}:stack/ObsidianMcp/*`;
     const mcpChangeSets = ['obsidian-mcp-*', `arn:${this.partition}:cloudformation:${this.region}:${this.account}:changeSet/obsidian-mcp-*/*`];
-    for (const role of [plan, apply]) {
+    for (const role of [plan, ...deployers]) {
       role.addToPolicy(new iam.PolicyStatement({
         actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:DescribeStackResources', 'cloudformation:DescribeChangeSet', 'cloudformation:GetTemplate'],
         resources: [mcpStackArn],
@@ -195,14 +204,16 @@ export class GitHubTrustStack extends Stack {
       actions: ['iam:PassRole'], resources: [mcpExecution.roleArn],
       conditions: { StringEquals: { 'iam:PassedToService': 'cloudformation.amazonaws.com' } },
     }));
-    apply.addToPolicy(new iam.PolicyStatement({
-      actions: ['cloudformation:ExecuteChangeSet'], resources: [mcpStackArn],
-      conditions: { StringLike: { 'cloudformation:ChangeSetName': mcpChangeSets } },
-    }));
-    apply.addToPolicy(new iam.PolicyStatement({
-      actions: ['cloudformation:UpdateTerminationProtection', 'cloudformation:DetectStackDrift', 'cloudformation:DetectStackResourceDrift', 'cloudformation:DescribeStackResourceDrifts'],
-      resources: [mcpStackArn],
-    }));
+    for (const role of deployers) {
+      role.addToPolicy(new iam.PolicyStatement({
+        actions: ['cloudformation:ExecuteChangeSet'], resources: [mcpStackArn],
+        conditions: { StringLike: { 'cloudformation:ChangeSetName': mcpChangeSets } },
+      }));
+      role.addToPolicy(new iam.PolicyStatement({
+        actions: ['cloudformation:UpdateTerminationProtection', 'cloudformation:DetectStackDrift', 'cloudformation:DetectStackResourceDrift', 'cloudformation:DescribeStackResourceDrifts'],
+        resources: [mcpStackArn],
+      }));
+    }
     new CfnOutput(this, 'PlanRoleArn', { value: plan.roleArn });
     new CfnOutput(this, 'DeployRoleArn', { value: apply.roleArn });
     new CfnOutput(this, 'CloudFormationExecutionRoleArn', { value: executionRole });

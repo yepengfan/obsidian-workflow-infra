@@ -48,9 +48,9 @@ describe('MCP runtime permission boundary', () => {
     expect(statements(settings.runtimeRoleName).flatMap(actions)).not.toContain('s3:DeleteObject');
     expect(build(prefix).statements(settings.runtimeRoleName).flatMap(actions)).not.toContain('s3:PutObject');
   });
-  it('keeps note access out of both CI roles and the CloudFormation role', () => {
+  it('keeps note access out of every CI role and the CloudFormation role', () => {
     const { statements } = build();
-    for (const name of [config.planRoleName, config.deployRoleName, config.mcpExecutionRoleName]) {
+    for (const name of [config.planRoleName, config.deployRoleName, config.autoDeployRoleName, config.mcpExecutionRoleName]) {
       for (const statement of statements(name).filter(s => actions(s).some(a => a === 's3:GetObject' || a === 's3:PutObject'))) {
         expect(JSON.stringify(statement.Resource)).toContain(settings.codeBucketName);
         expect(JSON.stringify(statement.Resource)).not.toContain(storage.buckets.vault.name);
@@ -111,7 +111,7 @@ describe('MCP runtime permission boundary', () => {
       Resource: stack.resolve(`arn:${stack.partition}:apigateway:${storage.region}::/apis/*/stages`),
       Condition: { StringEquals: { 'aws:RequestedRegion': storage.region, 'aws:RequestTag/Project': 'obsidian-mcp' } },
     }]);
-    for (const name of [config.planRoleName, config.deployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
+    for (const name of [config.planRoleName, config.deployRoleName, config.autoDeployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
       expect(statements(name).flatMap(actions)).not.toContain('apigateway:TagResource');
     }
     const ownershipDeny = statements(config.mcpExecutionRoleName)
@@ -135,7 +135,7 @@ describe('MCP runtime permission boundary', () => {
     for (const action of ['logs:GetLogEvents', 'logs:FilterLogEvents', 'logs:StartQuery', 'logs:PutIndexPolicy', 'logs:PutResourcePolicy', 'logs:PutDataProtectionPolicy']) {
       expect(execution.flatMap(actions)).not.toContain(action);
     }
-    for (const name of [config.planRoleName, config.deployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
+    for (const name of [config.planRoleName, config.deployRoleName, config.autoDeployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
       for (const action of ['logs:DescribeIndexPolicies', 'logs:DescribeResourcePolicies', 'logs:GetDataProtectionPolicy']) {
         expect(statements(name).flatMap(actions)).not.toContain(action);
       }
@@ -150,7 +150,7 @@ describe('MCP runtime permission boundary', () => {
     const group = (name: string) => `arn:${stack.partition}:logs:${storage.region}:${storage.account}:log-group:/aws/lambda/${name}`;
     expect(execution.filter(s => actions(s).includes('logs:DeleteLogGroup')).map(s => s.Resource))
       .toEqual(names.map(name => stack.resolve([group(name), `${group(name)}:*`])));
-    for (const name of [config.planRoleName, config.deployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
+    for (const name of [config.planRoleName, config.deployRoleName, config.autoDeployRoleName, settings.runtimeRoleName, config.codeRetentionRoleName]) {
       expect(statements(name).flatMap(actions)).not.toContain('lambda:DeleteFunction');
       expect(statements(name).flatMap(actions)).not.toContain('logs:DeleteLogGroup');
     }
@@ -224,7 +224,7 @@ it('limits optional practice saves to encrypted conditional writes on practice d
   expect(denied[0]!.Resource).toEqual(stack.resolve(['AGENTS', 'CLAUDE', 'Guide', '00_index'].map(name =>
     `arn:${stack.partition}:s3:::${storage.buckets.vault.name}/Knowledge/Learning/Practice/*/${name}.md`)));
   expect(runtime.flatMap(actions)).not.toContain('s3:DeleteObject');
-  for (const name of [config.planRoleName, config.deployRoleName, config.mcpExecutionRoleName]) {
+  for (const name of [config.planRoleName, config.deployRoleName, config.autoDeployRoleName, config.mcpExecutionRoleName]) {
     for (const policy of statements(name).filter(s => actions(s).includes('s3:PutObject'))) {
       expect(JSON.stringify(policy.Resource)).not.toContain(storage.buckets.vault.name);
     }

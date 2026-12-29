@@ -234,13 +234,14 @@ describe('one infrastructure plan and approval', { timeout: 30_000 }, () => {
     expect(plan!.if).toBe("needs.check-deployment-trust.outputs.trust_status == 'match'");
     expect(plan!.environment).toBe('production-plan');
     expect(workflow.jobs.apply!.needs).toBe('plan');
-    expect(workflow.jobs.apply!.environment).toBe('production');
+    // Anything but an explicit automatic decision, including none, waits for the reviewer.
+    expect(workflow.jobs.apply!.environment).toBe("${{ needs.plan.outputs.environment == 'production-auto' && 'production-auto' || 'production' }}");
     expect(workflow.jobs.apply!.if).toBe("needs.plan.outputs.has_changes == 'true'");
     expect(sourceCheck!.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(sourceCheck!.environment).toBeUndefined();
     for (const [name, job] of Object.entries(workflow.jobs)) {
       if (name !== 'check-deployment-source') expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
-      expect(job.steps.find(s => s.uses?.startsWith('actions/checkout@'))!.with).toEqual({ ref: '${{ github.event.workflow_run.head_sha }}', 'persist-credentials': false });
+      expect(job.steps.find(s => s.uses?.startsWith('actions/checkout@'))!.with).toEqual({ ref: '${{ github.event.workflow_run.head_sha }}', 'persist-credentials': false, ...(name === 'plan' ? { 'fetch-depth': 0 } : {}) });
     }
     expect(workflow.jobs.plan!.steps.filter(s => s.run === 'npm run synth')).toHaveLength(1);
   });
@@ -276,6 +277,23 @@ describe('one infrastructure plan and approval', { timeout: 30_000 }, () => {
     const result = execute(sourceScript);
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls.some(c => c.tool === 'aws')).toBe(false);
+  });
+  it.each(['production', 'production-auto'])('checks the automatic environment only when it is used (%s)', target => {
+    const script = `DEPLOYMENT_ENVIRONMENT=${target} ${sourceScript}`;
+    expect(execute(script).status).toBe(0);
+    const unprotected = execute(script, { environments: { 'production-auto': { deployment_branch_policy: null, protection_rules: [] } } });
+    expect(unprotected.status === 0).toBe(target === 'production');
+    const missing = execute(script, { environments: { 'production-auto': { error: 'Not Found' } } });
+    expect(missing.status === 0).toBe(target === 'production');
+  });
+  it('decides after the plan is saved, and applies with the role of the chosen environment', () => {
+    const steps = workflow.jobs.plan!.steps as (Step & { id?: string; if?: string; 'continue-on-error'?: boolean })[];
+    const decision = steps.findIndex(s => s.id === 'decision');
+    expect(decision).toBeGreaterThan(steps.findIndex(s => s.id === 'plan'));
+    expect(steps[decision]).toMatchObject({ if: "steps.plan.outputs.has_changes == 'true'", 'continue-on-error': true });
+    const settings = workflow.jobs.apply!.steps.find(s => s.name === 'Read AWS session settings') as Step & { env: Record<string, string> };
+    expect(settings.env.ROLE).toBe("${{ needs.plan.outputs.environment == 'production-auto' && 'auto-apply' || 'apply' }}");
+    expect(settings.run).toContain('bin/github-session-settings.ts "$ROLE"');
   });
   it('accepts the documented main-only policy response without a policy type', () => {
     const mainOnly = { total_count: 1, branch_policies: [{ id: 1, node_id: 'policy1', name: 'main' }] };

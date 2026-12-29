@@ -103,6 +103,10 @@ fetch code, execute upstream scripts, upload to S3 or deploy anything.
 CI and Lambda use the committed snapshot. Runtime ZIP builds from the same
 committed snapshot remain deterministic.
 
+After merge, a change of only the snapshot, the texts in `workflows/`, `docs/` and
+`test/` [deploys without a second approval](github-actions.md#automatic-apply-for-practice-rules).
+A change of tool wording in `src/practice-tools.ts` is server code and still needs it.
+
 The live S3 practice-review manifest controls `enabled`, the global `schedule`
 rule and `shared_criteria`. Its `consumers` table registers each module that
 uses spaced review: `enabled`, `module`, `flow`, `time_limit` and an optional

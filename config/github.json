@@ -4,6 +4,7 @@
   "mcpExecutionRoleName": "obsidian-mcp-execution",
   "planRoleName": "obsidian-workflow-{region}-plan",
   "deployRoleName": "obsidian-workflow-{region}-deploy",
+  "autoDeployRoleName": "obsidian-workflow-{region}-auto-deploy",
   "runtimeRoleName": "obsidian-mcp-runtime",
   "codeRetentionRoleName": "obsidian-mcp-code-retention"
 }

@@ -123,11 +123,14 @@ jobs:
     outputs:
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
       has_changes: ${{ steps.plan.outputs.has_changes }}
+      environment: ${{ steps.decision.outputs.environment }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+          # The decision compares this revision with the last deployed commit.
+          fetch-depth: 0
       - name: Verify the source and deployment environments before AWS authentication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,6 +165,14 @@ jobs:
           STORAGE_EXECUTION_ROLE: ${{ steps.config.outputs.storageRole }}
           MCP_EXECUTION_ROLE: ${{ steps.config.outputs.mcpRole }}
         run: bash bin/plan-infrastructure.sh
+      - name: Decide whether production approval is required
+        id: decision
+        if: steps.plan.outputs.has_changes == 'true'
+        # Without a decision, Apply uses the environment that requires approval.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node_modules/.bin/tsx bin/decide-deployment.ts
       - name: Check discovery when the infrastructure is unchanged
         if: steps.plan.outputs.has_changes == 'false'
         run: npm run check:cognito -- infrastructure-plan/ObsidianMcp.stack.json
@@ -181,7 +192,8 @@ jobs:
     if: needs.plan.outputs.has_changes == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: production
+    # Only an explicit automatic decision avoids the reviewer on `production`.
+    environment: ${{ needs.plan.outputs.environment == 'production-auto' && 'production-auto' || 'production' }}
     permissions:
       contents: read
       actions: read
@@ -191,8 +203,9 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Verify the source and deployment environments after approval
+      - name: Verify the source and deployment environments before AWS authentication
         env:
+          DEPLOYMENT_ENVIRONMENT: ${{ needs.plan.outputs.environment }}
           GH_TOKEN: ${{ github.token }}
         run: bash bin/check-deployment-source.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -205,7 +218,8 @@ jobs:
         env:
           AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
           AWS_REGION: ${{ secrets.AWS_REGION }}
-        run: node_modules/.bin/tsx bin/github-session-settings.ts apply >> "$GITHUB_OUTPUT"
+          ROLE: ${{ needs.plan.outputs.environment == 'production-auto' && 'auto-apply' || 'apply' }}
+        run: node_modules/.bin/tsx bin/github-session-settings.ts "$ROLE" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ steps.config.outputs.roleArn }}
