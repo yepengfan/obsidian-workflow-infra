@@ -462,7 +462,7 @@ domains' notes and canvas paths. `src/practice-modules.ts` wires the modules
 and gives them one block map loader per request, so a new module adds hooks
 there instead of branches in the service. Its data is `Learning/Practice/System-Design/Blocks.md`, which the
 learner maintains and the server only reads: one `## <block-id>` section per
-block with its `note` link, optional `cards` links and 4 to 8
+block with its `note` link, optional `cards` links and 4 to 20
 `- <point-id>: <text>` points, then a `## Problems` table with the columns
 `problem`, `note`, `core` and `uses`. Links resolve relative to the System Design
 folder.
@@ -480,7 +480,8 @@ error with its line in the availability report. Other domains are unaffected.
   `domain: sd-blocks` returns `blocks`, every block in map order with its item
   state or `item: null`, using the index and reading only items it does not hold.
 - Every SD Blocks attempt carries `points`: one `{id, result, evidence}` per
-  examined point, with `result` `mastered`, `partial` or `weak`. They must be
+  examined point, at most 8, with `result` `mastered`, `partial` or `weak`. An
+  attempt examines two or three points, however many the block has. They must be
   points of the item's block, once each (`block_points_required`,
   `block_points_mismatch`), checked before any write. They are stored in the
   history entry as a `#### Points` section after the criteria. When the module
