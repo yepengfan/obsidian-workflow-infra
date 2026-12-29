@@ -5,11 +5,12 @@ and main without AWS credentials. After a successful validation **push on main**
 `plan and apply`
 automatically plans the exact verified commit, waits for the owner's native
 GitHub environment approval, then applies those exact CloudFormation change sets.
+An update of practice rules only is applied [without that approval](#automatic-apply-for-practice-rules).
 There is no routine Run workflow action, operation input, ARN copy, or second
 manual Apply trigger. First import is planned automatically too.
 
 The user reviews and merges App-authored PRs and separately approves concrete
-AWS changes. Repository changes alone do not execute the permission foundation,
+AWS changes other than a practice-rule update. Repository changes alone do not execute the permission foundation,
 import existing buckets, copy objects or activate lifecycle cleanup.
 See the [`artifact retention` guide](artifact-retention.md) for the separate
 maintenance workflow, preview mode and required activation approvals.
@@ -40,7 +41,7 @@ existing regional catalog before applying; see [activation](metadata-search.md#i
 
 The permission foundation is `ObsidianGitHubTrust`, defined in
 `infra/github-stack.ts`. It contains the native GitHub OIDC provider, PlanRole,
-DeployRole, dedicated CloudFormation storage and MCP execution roles, and the
+DeployRole, AutoDeployRole, dedicated CloudFormation storage and MCP execution roles, and the
 reserved Lambda runtime role, and proposed code-only retention role.
 See [MCP permission scope](mcp-rollout.md#permission-scope)
 for the application grants. `config/github.json` contains only the immutable
@@ -233,6 +234,9 @@ Configure repository Settings > Environments:
 - `production-plan`: only the `main` branch; no manual reviewer gate.
 - `production`: only `main`; Required reviewers must include repository owner
   `yepengfan`. This public repository supports native environment reviewers.
+- `production-auto`: only `main`; no manual reviewer. Only a practice-rule
+  update uses it. Until it exists with exactly this branch rule, those updates
+  wait for the `production` approval like everything else.
 - If the owner initiates the upstream main push and is the sole approver, enabling
   Prevent self-review can prevent that owner from approving the deployment.
   Choose that option consistently with the actual approval participants.
@@ -253,7 +257,9 @@ guards below define the shared resource boundary; expanding IAM alone does not
 expand those script checks or deploy resources.
 The storage execution role and its resource checks remain unchanged.
 DeployRole can execute reviewed change sets but cannot create substitute plans
-or pass roles. Neither GitHub role has direct GetObject, PutObject or DeleteObject
+or pass roles. AutoDeployRole trusts only `production-auto` and has the same
+permissions, except that it cannot execute a storage change set or change the
+storage stack's termination protection. No GitHub role has direct GetObject, PutObject or DeleteObject
 permissions on the note buckets.
 
 ## Automatic deployment run
@@ -269,9 +275,11 @@ successful `validate` runs for pushes to this repository's main branch.
    pinned storage parameter. Only a template match allows Plan to start.
 3. `plan` checks the source, environment policies and foundation again, then
    creates the combined review plan. When there are no changes, it checks
-   Cognito discovery without requesting production approval.
-4. `apply` waits for native production approval and rechecks the source and
-   environment policies before assuming the Deploy role. It executes the
+   Cognito discovery without requesting production approval. Otherwise it
+   decides whether Apply needs that approval.
+4. `apply` waits for native production approval, unless the decision was
+   automatic, and rechecks the source and
+   environment policies before assuming the deploy role. It executes the
    reviewed change sets and verifies Cognito discovery.
 
 ### One infrastructure Plan
@@ -302,15 +310,64 @@ manifest in `cdk.out`. No AWS code upload occurs during Plan:
    the named change sets in the AWS console to review production values.
    A failed second plan prevents any Apply.
 
-Only a recognized no-change UPDATE is tolerated as unchanged. Approval is
+Only a recognized no-change UPDATE is tolerated as unchanged. Apply is
 skipped only when **all** deployment stacks are unchanged; that path still
 runs the [public discovery check](cognito-preflight.md#local-checks-and-post-deployment-discovery)
 once. Artifact retention is seven days.
 
+### Automatic Apply for practice rules
+
+After Plan saves the change sets, `bin/decide-deployment.ts` chooses the
+environment for Apply. It selects `production-auto` only when all of these hold;
+the rules are in `bin/deployment-policy.ts`:
+
+- **Files:** every file that differs between the last deployed commit and this
+  one is in the allowlist, and `workflows/practice.json` was updated. The
+  allowlist is `workflows/practice.json`, the five practice texts next to it
+  that `bin/import-practice-workflow.ts` copies into it, `docs/` and `test/`.
+  The function serves the bundle as text only.
+- **Plan:** storage is unchanged, and the `ObsidianMcp` change set only updates
+  the code of `McpFunction` and `IndexerFunction` in place, plus the
+  `McpIntegration` entry that CloudFormation lists because it reads the updated
+  function's ARN. Apart from the package key, the planned template equals the
+  deployed one, including outputs and metadata.
+- **Environment:** `production-auto` exists and allows only `main`.
+
+Everything else selects `production` and waits for the owner. So does any check
+that cannot be completed: an unknown deployed commit, an unreadable plan, or a
+decision step that fails. The run summary names the path and the files or
+changes that caused it.
+
+The last deployed commit is the newest `plan and apply` run on main whose
+`apply` job succeeded. A rejected, skipped or failed deployment does not count,
+so its changes stay in the comparison until a later Apply succeeds. A merge that
+changes no AWS resource has no Apply either. If it touched a file outside the
+allowlist, the next practice-rule update needs approval once.
+
+The workflow and the decision code always come from the merged main revision, and
+neither is in the allowlist, so changing them needs approval. Apply uses the same
+digest, source and change-set checks on both paths.
+
+To activate this after merging the change that introduced it, the owner does
+these steps in order:
+
+1. Apply the foundation update that adds AutoDeployRole, using the
+   [local SSO procedure](#one-time-foundation-and-github-environment-setup).
+   Until then the trust check skips Plan and Apply, and nothing is deployed.
+2. In Settings > Environments, create `production-auto`. Under Deployment
+   branches and tags choose Selected branches and tags and add only `main`. Add no
+   reviewer. Until then every deployment asks for approval.
+3. Rerun all jobs of the current `plan and apply` run. The next practice-rule
+   update still asks for approval once, because the workflow itself changed since
+   the last deployment. Later ones are automatic.
+
+To turn automatic Apply off, delete `production-auto`.
+
 ### One approval and infrastructure Apply
 
 The `apply` job depends on the combined Plan and uses the native `production`
-environment. Review both named change sets and their templates in AWS, then
+environment, or `production-auto` for a [practice-rule update](#automatic-apply-for-practice-rules).
+For `production`, review both named change sets and their templates in AWS, then
 use **Review deployments** to approve or reject once. Apply reconstructs the
 manifest from the same run's artifact and verifies it against the Plan digest.
 It synthesizes the pinned configuration locally to verify the original MCP

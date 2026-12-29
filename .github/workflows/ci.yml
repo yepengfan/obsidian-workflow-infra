@@ -52,7 +52,7 @@ jobs:
           summary += 'These definitions are compared with the empty baseline in config/empty-template.json. This offline preview is not a live AWS change set or a PR-base diff. Storage first adoption uses IMPORT and later changes use UPDATE. The existing MCP stack uses UPDATE; an absent identity stack stops deployment. Existing note buckets must never be recreated. The deployment Plan selects the actual operation from live stack state. No AWS credentials are used.\n\n';
           summary += '**Permission foundation:** no standard CDK bootstrap or administrator execution role. Review the named Plan / Deploy roles and dedicated storage and Cognito execution roles in the IAM diff. This preview uses synthetic configuration. Apply permission changes from a reviewed revision via local SSO before CI deploys resources needing them.\n\n';
           summary += '<details><summary>Entire infrastructure</summary><pre>' + escape(fs.readFileSync('cdk.review.out/infrastructure.diff.txt', 'utf8')) + '</pre></details>\n\n';
-          summary += 'After the AWS foundation is configured, successful validate pushes on main automatically start plan and apply: Plan, production approval, then Apply of the exact source-bound infrastructure change sets.\n';
+          summary += 'After the AWS foundation is configured, successful validate pushes on main automatically start plan and apply: Plan, production approval, then Apply of the exact source-bound infrastructure change sets. An update of practice rules only is applied without that approval.\n';
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
           NODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

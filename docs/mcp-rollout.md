@@ -82,14 +82,14 @@ Implementation-plan approval does not authorize an AWS Apply.
   `/apis/*/stages` collections, requiring the matching `Project` request tag.
   It cannot tag the API itself, change an existing named stage, or replace the
   normal project-guarded `POST` permission required to create a stage.
-- The production Deploy role can upload only `releases/*` in the code bucket,
+- The two production deploy roles (DeployRole and AutoDeployRole) can upload only `releases/*` in the code bucket,
   using AES256 and `If-None-Match: *`. Its code-read permission supports checksum
   verification and safe retries. Plan has no upload or note-body permission.
-  Deploy can also read `CodeSha256`, `State` and `LastUpdateStatus` through
+  They can also read `CodeSha256`, `State` and `LastUpdateStatus` through
   `lambda:GetFunctionConfiguration` on only the configured function to verify
-  deployed code after Apply. Neither CI role receives `lambda:GetFunction`
+  deployed code after Apply. No CI role receives `lambda:GetFunction`
   code-download URLs, and Plan has no Lambda configuration-read permission.
-  Neither CI role can update the IAM foundation or assume another role.
+  No CI role can update the IAM foundation or assume another role.
 - Metadata APIs without resource-level authorization retain explicit exceptions:
   CloudFormation summary/status reads and regional Cognito-domain/log-group
   discovery. No wildcard action or managed administrator policy is introduced.

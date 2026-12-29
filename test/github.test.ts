@@ -18,19 +18,20 @@ describe('GitHub OIDC foundation', () => {
     const template = Template.fromStack(new GitHubTrustStack(new App(), 'Trust', storage, github));
     template.resourceCountIs('AWS::IAM::OIDCProvider', 1);
     const roles = template.findResources('AWS::IAM::Role') as Record<string, Role>;
-    expect(Object.keys(roles)).toHaveLength(7);
+    expect(Object.keys(roles)).toHaveLength(8);
     const subjects = Object.values(roles).filter(role => role.Properties.AssumeRolePolicyDocument.Statement[0]?.Principal?.Federated).map((role) => {
       const statement = role.Properties.AssumeRolePolicyDocument.Statement[0]!;
       expect(statement.Condition?.StringEquals?.['token.actions.githubusercontent.com:aud']).toBe('sts.amazonaws.com');
       return statement.Condition?.StringEquals?.['token.actions.githubusercontent.com:sub'];
     });
     expect(subjects.sort()).toEqual([
-      `${github.repositorySubject}:environment:production`, `${github.repositorySubject}:environment:production-plan`,
+      `${github.repositorySubject}:environment:production`, `${github.repositorySubject}:environment:production-auto`,
+      `${github.repositorySubject}:environment:production-plan`,
       `${github.repositorySubject}:environment:production-plan`,
     ]);
     expect(Object.values(template.toJSON().Resources).map((r) => (r as { Type: string }).Type).sort()).toEqual([
-      'AWS::IAM::ManagedPolicy', 'AWS::IAM::OIDCProvider', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy',
-      'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role',
+      'AWS::IAM::ManagedPolicy', 'AWS::IAM::OIDCProvider', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy', 'AWS::IAM::Policy',
+      'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role', 'AWS::IAM::Role',
     ]);
   });
 
@@ -69,6 +70,24 @@ describe('GitHub OIDC foundation', () => {
       expect(actions).not.toContain('sts:AssumeRole');
       expect(actions).not.toContain('*');
     }
+  });
+
+  it('lets the automatic role run application change sets but never change the storage stack', () => {
+    const stack = new GitHubTrustStack(new App(), 'Trust', storage, github);
+    const template = Template.fromStack(stack);
+    const statementsOf = (name: string) => {
+      const [id] = Object.entries(template.findResources('AWS::IAM::Role')).find(([, role]) => role.Properties.RoleName === name)!;
+      return (Object.values(template.findResources('AWS::IAM::Policy')) as Policy[])
+        .filter(policy => policy.Properties.Roles.some(role => role.Ref === id)).flatMap(policy => policy.Properties.PolicyDocument.Statement);
+    };
+    const [automatic, approved] = [github.autoDeployRoleName, github.deployRoleName].map(statementsOf) as [Statement[], Statement[]];
+    const stacksFor = (action: string) => automatic.filter(s => [s.Action].flat().includes(action)).map(s => s.Resource);
+    const application = stack.resolve(`arn:${stack.partition}:cloudformation:${storage.region}:${storage.account}:stack/ObsidianMcp/*`);
+    expect(stacksFor('cloudformation:ExecuteChangeSet')).toEqual([application]);
+    expect(stacksFor('cloudformation:UpdateTerminationProtection')).toEqual([application]);
+    // Nothing the approved role cannot do.
+    const approvedActions = new Set(approved.flatMap(s => s.Action));
+    expect(automatic.flatMap(s => s.Action).filter(action => !approvedActions.has(action))).toEqual([]);
   });
 
   it('limits CloudFormation to bucket metadata, five reviewed configuration writes and vault EventBridge delivery', () => {
@@ -150,9 +169,9 @@ describe('GitHub OIDC foundation', () => {
     const roles = Object.values(Template.fromStack(new GitHubTrustStack(new App(), 'Trust', storage, github))
       .findResources('AWS::IAM::Role'));
     expect(roles.map(role => role.Properties.RoleName).sort()).toEqual(
-      [github.planRoleName, github.deployRoleName, github.executionRoleName, github.mcpExecutionRoleName, github.runtimeRoleName, github.codeRetentionRoleName, 'obsidian-mcp-indexer'].sort(),
+      [github.planRoleName, github.deployRoleName, github.autoDeployRoleName, github.executionRoleName, github.mcpExecutionRoleName, github.runtimeRoleName, github.codeRetentionRoleName, 'obsidian-mcp-indexer'].sort(),
     );
-    for (const [name, environment] of [[github.planRoleName, 'production-plan'], [github.deployRoleName, 'production'], [github.codeRetentionRoleName, 'production-plan']]) {
+    for (const [name, environment] of [[github.planRoleName, 'production-plan'], [github.deployRoleName, 'production'], [github.autoDeployRoleName, 'production-auto'], [github.codeRetentionRoleName, 'production-plan']]) {
       const role = roles.find(role => role.Properties.RoleName === name)!;
       expect(role.Properties.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals[
         'token.actions.githubusercontent.com:sub'
@@ -168,6 +187,7 @@ describe('GitHub OIDC foundation', () => {
     { mcpExecutionRoleName: github.executionRoleName },
     { mcpExecutionRoleName: 'administrator' },
     { codeRetentionRoleName: github.planRoleName },
+    { autoDeployRoleName: github.deployRoleName },
   ])('rejects invalid or colliding role names: %j', change => {
     expect(() => githubSchema.parse({ ...github, ...change })).toThrow();
   });

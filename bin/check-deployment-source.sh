@@ -13,7 +13,10 @@ main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha') 
 [[ "$main" == "$SOURCE_SHA" ]] ||
   fail 'The validated revision is superseded. Use the deployment run for current main.'
 
-for environment in production-plan production; do
+environments=(production-plan production)
+# The automatic path has no reviewer, so its main-only rule is checked too.
+[[ "${DEPLOYMENT_ENVIRONMENT:-production}" == production ]] || environments+=(production-auto)
+for environment in "${environments[@]}"; do
   endpoint="repos/$GITHUB_REPOSITORY/environments/$environment"
   settings=$(gh api "$endpoint") ||
     fail "Could not read the $environment deployment environment."
