@@ -61,7 +61,8 @@ describe('the block map', () => {
     { name: 'a map without blocks', text: problems(''), error: 'the map defines no blocks' },
     { name: 'a map without a problem table', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c')}\n`, error: 'the map has no Problems section' },
     { name: 'a table without its separator', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c')}\n## Problems\n| problem | note | core | uses |\n`, error: 'the Problems section has no table' },
-    { name: 'a block with too many points', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c', 9)}\n` + problems(''), error: 'line 1: block "caching" has 9 points; it needs 4 to 8' },
+    { name: 'a block with too many points', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c', 21)}\n` + problems(''), error: 'line 1: block "caching" has 21 points; it needs 4 to 20' },
+    { name: 'a block with too few points', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c', 3)}\n` + problems(''), error: 'line 1: block "caching" has 3 points; it needs 4 to 20' },
     { name: 'a point without text', text: `## caching\nnote: [[Core Concepts/Caching]]\n${points('c')}\n- blank:    \n` + problems(''), error: 'line 7: point "blank" has no text' },
     { name: 'a block without a note', text: `## caching\n${points('c')}\n` + problems(''), error: 'line 1: block "caching" has no note' },
     { name: 'a link leaving the folder', text: `## caching\nnote: [[../Secrets]]\n${points('c')}\n` + problems(''), error: 'line 2: note must be a single [[link]] in block "caching"' },
@@ -69,6 +70,12 @@ describe('the block map', () => {
       error: 'line 8: the problem table header must be | problem | note | core | uses |' },
   ])('rejects $name', ({ text, error }) => {
     expect(parseBlockMap(text).errors).toContain(error);
+  });
+
+  it.each([4, 14, 20])('accepts a block with %i points and keeps them all in order', count => {
+    const parsed = parseBlockMap(`## caching\nnote: [[Core Concepts/Caching]]\n${points('c', count)}\n` + problems(''));
+    expect(parsed.errors).toEqual([]);
+    expect('map' in parsed && parsed.map.blocks[0]!.points.map(point => point.id)).toEqual(Array.from({ length: count }, (_, index) => `c-${index + 1}`));
   });
 
   it('loads a map only when every linked note exists', async () => {

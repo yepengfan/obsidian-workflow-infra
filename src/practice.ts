@@ -38,6 +38,7 @@ export const recordReviewSchema = z.strictObject({ id: slugSchema, revision: rev
   criteria: z.array(criterionResultSchema).min(1).max(20), reflection: requiredText.optional(),
   completed_on: dateSchema, submission: text.optional(), observations: text.optional(),
   concept_observations: z.array(conceptObservationSchema).max(20).optional(),
+  // The points one attempt examined, two or three, not every point of a block, so this does not follow the block map's maximum.
   points: z.array(blockPointResultSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional(),
   deep_dives: z.array(deepDiveResultSchema).max(20).optional() });
 export const finishRoundSchema = z.strictObject({

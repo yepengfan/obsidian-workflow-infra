@@ -1553,6 +1553,33 @@ it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, w
   } finally { await client.close(); }
 });
 
+it('triages, finishes a primer of and rotates a block with 14 points through MCP', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const { createFetchHandler } = await import('../src/handler.js');
+  const { store, index } = setup(), options = settings();
+  const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
+  const client = new Client({ name: 'large-block', version: '1' });
+  const added = Array.from({ length: 10 }, (_, index) => `extra-${index + 1}`);
+  store.files.set(blockMapPath, blockMapText.replace('- hot-keys: Hot key mitigation\n', match => match + added.map(id => `- ${id}: More about ${id}\n`).join('')));
+  const call = async (name: string, input: object) => {
+    const response = await client.callTool({ name, arguments: { ...input } });
+    if (response.isError) throw Error(JSON.stringify(response.content));
+    return response.structuredContent;
+  };
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(options.resource), { fetch: (request, init) => handler(new Request(request, init)) }));
+    expect(await call('practice', { domain: 'sd-blocks' })).toMatchObject({ status: 'ready', blocks: [{ points: 4 }, { id: 'redis', points: 14, item: null }] });
+    expect(await call('practice_block_template', { block: 'redis', attempt_id: 'primer', scenario: 'Draw the read path.' })).toMatchObject({ saved: false });
+    // A primer teaches every point, but its drawing check judges only two of them.
+    expect(await call('practice_finish_round', { topic: { id: 'sdb-redis', domain: 'sd-blocks', title: 'Redis', prompt: 'Review it in a fresh scenario.' },
+      attempt: { attempt_id: 'primer', completed_on: '2026-11-14', criteria: criteria('sd-blocks', ['no_substantive_help']),
+        points: ['cache-aside', 'extra-10'].map(id => ({ id, result: 'mastered', evidence: 'Drew it.' })) } })).toMatchObject({ verified: true, stage: 0, review_count: 1 });
+    const review = await call('practice_review', { id: 'sdb-redis' }) as { block: { points: { id: string }[] } };
+    expect(review.block.points.map(point => point.id)).toEqual(['ttl', 'atomic-ops', 'hot-keys', ...added.slice(0, -1), 'cache-aside', 'extra-10']);
+  } finally { await client.close(); }
+});
+
 describe('SD Blocks', () => {
   const id = 'sdb-dealing-with-contention';
   const topic = { id, domain: 'sd-blocks' as const, title: 'Dealing with Contention', prompt: 'Review the Dealing with Contention building block in a fresh scenario.' };
@@ -1670,7 +1697,7 @@ describe('SD Blocks', () => {
     expect(await practice.workflow()).toMatchObject({ availability: 'partial', unavailable_domains: [{ domain: 'sd-blocks', status: 'unavailable', reason: 'block_map_missing' }] });
     await expect(practice.workflow('sd-blocks')).rejects.toThrow('block_map_missing');
     store.files.set(blockMapPath, blockMapText.replace('- hot-keys: Hot key mitigation\n', ''));
-    expect(await practice.workflow()).toMatchObject({ unavailable_domains: [{ domain: 'sd-blocks', reason: 'invalid_block_map', errors: ['line 16: block "redis" has 3 points; it needs 4 to 8'] }] });
+    expect(await practice.workflow()).toMatchObject({ unavailable_domains: [{ domain: 'sd-blocks', reason: 'invalid_block_map', errors: ['line 16: block "redis" has 3 points; it needs 4 to 20'] }] });
     store.files.set(blockMapPath, blockMapText); store.files.delete(sd + 'Key Technologies/Redis.md');
     expect(await practice.workflow()).toMatchObject({ unavailable_domains: [{ domain: 'sd-blocks', reason: 'invalid_block_map', errors: ['linked note does not exist: Key Technologies/Redis'] }] });
     await expect(practice.reviews({ domain: 'sd-blocks' })).rejects.toThrow('invalid_block_map');

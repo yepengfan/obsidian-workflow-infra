@@ -28,7 +28,7 @@ const POINT = /^- ([^:\s]+): (.+)$/u;
 const LINK = /^\[\[([^[\]|#^]+)\]\]$/u;
 const PROBLEMS = 'Problems';
 const HEADER = ['problem', 'note', 'core', 'uses'];
-const MIN_POINTS = 4, MAX_POINTS = 8;
+const MIN_POINTS = 4, MAX_POINTS = 20;
 const SD_ROOT = practiceDomains['system-design'].root;
 
 /** Resolves an Obsidian link relative to the System Design folder, or null when it is not a plain note link. */
@@ -45,7 +45,7 @@ const idList = (cell: string) => cell === '' ? [] : cell.split(',').map(id => id
 
 /**
  * Parses `Blocks.md` strictly: one `## <block-id>` section per block with its
- * `note`, optional `cards` and 4 to 8 `- <point-id>: <text>` lines, then a
+ * `note`, optional `cards` and 4 to 20 `- <point-id>: <text>` lines, then a
  * `## Problems` table. Text before the first section is free. Returns every
  * error rather than the first.
  */
