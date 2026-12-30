@@ -12,8 +12,8 @@ const storage = storageSchema.parse(JSON.parse(fs.readFileSync('config/storage.j
 const config = loadGitHubConfig(storage.region);
 const settings = mcpResources(storage, config.runtimeRoleName);
 type Statement = { Action: string | string[]; Resource: unknown; Effect: string; Condition?: Record<string, Record<string, unknown>> };
-function build(prefix = '', practiceWrites = false, journalWrites = false) {
-  const stack = new GitHubTrustStack(new App(), 'Trust', storage, config, { ...settings, notePrefix: prefix, practiceWrites, journalWrites });
+function build(prefix = '', practiceWrites = false, journalWrites = false, readingNotesWrites = false) {
+  const stack = new GitHubTrustStack(new App(), 'Trust', storage, config, { ...settings, notePrefix: prefix, practiceWrites, journalWrites, readingNotesWrites });
   const template = Template.fromStack(stack);
   const statements = (name: string): Statement[] => {
     const [id] = Object.entries(template.findResources('AWS::IAM::Role')).find(([, r]) => r.Properties.RoleName === name)!;
@@ -47,6 +47,15 @@ describe('MCP runtime permission boundary', () => {
       Condition: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' } } }]);
     expect(statements(settings.runtimeRoleName).flatMap(actions)).not.toContain('s3:DeleteObject');
     expect(build(prefix).statements(settings.runtimeRoleName).flatMap(actions)).not.toContain('s3:PutObject');
+  });
+  it.each(['', 'Knowledge/'])('adds only encrypted Reading-Notes/ writes for reading notes under prefix %j', prefix => {
+    const { stack, statements } = build(prefix, true, true, true);
+    const without = build(prefix, true, true).statements(settings.runtimeRoleName).map(s => JSON.stringify(s));
+    const runtime = statements(settings.runtimeRoleName);
+    expect(runtime.filter(s => !without.includes(JSON.stringify(s)))).toEqual([{ Effect: 'Allow', Action: 's3:PutObject',
+      Resource: stack.resolve(`arn:${stack.partition}:s3:::${storage.buckets.vault.name}/${prefix}Reading-Notes/*.md`),
+      Condition: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' } } }]);
+    expect(runtime).toHaveLength(without.length + 1);
   });
   it('keeps note access out of every CI role and the CloudFormation role', () => {
     const { statements } = build();
