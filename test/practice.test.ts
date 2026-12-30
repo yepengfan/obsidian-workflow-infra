@@ -1534,7 +1534,7 @@ it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, w
   const { store, index } = setup(), options = settings();
   const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
   const client = new Client({ name: 'best-solution', version: '1' });
-  const observations = ['**Missed / to review next time**', '', '- Retry after a lost race.', '', '**Best solution**', '',
+  const observations = ['**⚠️ Fix next time**', '', '- Retry after a lost race.', '', '**💡 Best solution**', '',
     '```text', 'Client ──▶ API ──▶ Postgres', '            │         ▲', '            └─▶ Redis ┘  (hold, TTL 10 min)', '', '### not a heading', '```', '',
     '```sql', 'UPDATE seats', "   SET holder = $1, version = version + 1", ' WHERE id = $2 AND version = $3;  -- 0 rows: retry', '```', '',
     'Yours locks the row, which is the better choice when most requests conflict.', '', 'Source: [[Dealing with Contention]]; the TTL is my own judgment.'].join('\n');

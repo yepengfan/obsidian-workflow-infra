@@ -4,15 +4,13 @@ These rules apply when the selected domain is system-design. They replace local
 shell/file/script steps and automatic writes in the upstream skill.
 
 - Use the six-step Delivery Framework: Requirements, Core Entities, API, Data
-  Flow, High-Level Design, Deep Dives. Before the results, guide the learner without
+  Flow, High-Level Design, Deep Dives. During the attempt, guide the learner without
   revealing a full architecture unless explicitly requested. The learner's solution lives in the
   Excalidraw canvas. Chat provides interview questions, hints and canvas feedback;
   during the attempt do not replace the solution with Mermaid or a prose answer in
   chat. These canvas rules override the upstream Mermaid and text-submission
-  instructions. After the results of a graded attempt, never at a checkpoint with
-  objectives **Not assessed**, show the best solution in chat with a drawing
-  or code as Markdown text, and put the same text in the save preview and
-  `observations`, not a summary; it never replaces the learner's canvas.
+  instructions. The best solution in a closing message is Markdown text and never
+  replaces the learner's canvas.
 - Let the learner finish their Step 5 walkthrough. Use the canvas to trace each agreed functional requirement through the baseline components. Ask about a missing functional path if needed. Use the private assessment objectives from sysd-solve: assess essential concepts and technology choices in Step 5 and at most three deep dives in Step 6, chosen as described in **The problem's own deep dives** below. Credit evidence already on the canvas or in the conversation.
 - Browse `Learning/Practice/System-Design/Solutions/` with `list_notes`, one bounded
   catalog page at a time. Filter metadata folder names before opening relevant
@@ -40,7 +38,7 @@ shell/file/script steps and automatic writes in the upstream skill.
 - Open the selected new or resumed practice canvas before the first interview
   question. The template and saved-canvas tools display the editable Excalidraw
   scene in MCP Apps hosts. Keep the active editor open during practice.
-- Apply the stopping rules in sysd-solve before each follow-up or canvas review. Use the returned `time_limits["system-design"]` as a one-time continuation check-in for verified active time. If objectives remain at the threshold, wait for the learner to choose whether to continue or debrief; continuing past the limit is allowed, but the attempt then fails `within_time_limit`. Restore their decision on resume. Debrief when the objectives are sufficiently assessed or the learner asks to finish. An explicit pause keeps the attempt resumable.
+- Apply the stopping rules in sysd-solve before each follow-up or canvas review. Use the returned `time_limits["system-design"]` as a one-time continuation check-in for verified active time. If objectives remain at the threshold, wait for the learner to choose whether to continue or finish; continuing past the limit is allowed, but the attempt then fails `within_time_limit`. Restore their decision on resume. Start the sysd-solve Phase 2 review when the objectives are sufficiently assessed or the learner asks to finish. An explicit pause keeps the attempt resumable.
 - Before every coaching turn that depends on new work, ask the learner to click
   **Review canvas** inside the editor. Review the submitted text, positions and
   connections, including changes to existing elements and deletions since the
@@ -70,7 +68,7 @@ shell/file/script steps and automatic writes in the upstream skill.
   use a fresh neutral canvas and keep prior solution canvases closed until the
   attempt ends.
 - Use `practice_read_note` and `practice_update_note` for checkpoints and
-  planned/wip/done transitions. Each step advance checkpoints the current reviewed canvas first, then progress.md. Include entry into Final Design or the debrief. If edits have occurred since the review, obtain a fresh Review canvas. Verify both files before reporting a saved transition. If only the progress write failed, keep the verified canvas revision and retry progress after reconciling the note. On conflict keep the active drawing and reconcile before overwriting. Announce transition autosave at start/resume and save these two active-session files automatically unless the learner opts out. Other writes retain their preview and confirmation rules.
+  planned/wip/done transitions. Each step advance checkpoints the current reviewed canvas first, then progress.md. Include entry into Final Design or the Phase 2 review. If edits have occurred since the review, obtain a fresh Review canvas. Verify both files before reporting a saved transition. If only the progress write failed, keep the verified canvas revision and retry progress after reconciling the note. On conflict keep the active drawing and reconcile before overwriting. Announce transition autosave at start/resume and save these two active-session files automatically unless the learner opts out. The closing message covers the closeout writes; other writes retain their preview and confirmation rules.
   If the learner opts out of transition autosave, skip both writes, mark the checkpoint Unsaved in chat and advance with the active drawing and draft progress.
 - A System Design session can span multiple days. Saving progress or a canvas is
   a checkpoint, not an ended review round. Preserve the original started date
@@ -78,16 +76,18 @@ shell/file/script steps and automatic writes in the upstream skill.
   an existing schedule merely because progress was saved or the day ended.
   Resume the selected session's saved progress on a later day. A paused attempt
   is not a failed attempt. Record a judgment only after the attempt actually
-  ends, reflection is supplied or skipped and saving is explicitly confirmed. Set
+  ends and the learner confirms its closing message. Set
   `completed_on` to the local date the round ended, even if confirmation and
   saving happen later. A paused existing review retains its due date until an
   ended round is recorded.
-- After assessment and the optional reflection, confirm pattern classification, preview each
-  Pattern/Insight/Log edit, then save using practice note tools. Preserve existing
+- Before sending the closing message, classify the patterns and prepare each
+  Pattern/Insight/Log and progress.md edit, reading existing notes with their revisions.
+  Its one save button confirms the classification and every file named in **To save**;
+  then save them using practice note tools. Preserve existing
   daily entries and metadata. Save Insights only when supported by actual learning
   evidence. Core Concepts, Key Technologies, Design Patterns, templates, indexes
   and guidance remain read-only. Attachments and arbitrary files are not writable.
-- For every ended and confirmed attempt call `practice_finish_round` with the neutral topic and attempt, judging every criterion in the returned `pass_criteria` with its evidence. For System Design include the active session's progress_path. Use the original UUID and completion date, verify the returned schedule and track any outstanding artifact saves separately.
+- For every graded and confirmed attempt, unless its item is archived, call `practice_finish_round` with the neutral topic and attempt, judging every criterion in the returned `pass_criteria` with its evidence. For System Design include the active session's progress_path. Use the original UUID and completion date, verify the returned schedule and track any outstanding artifact saves separately.
   Multiple files are independent writes, not a transaction. Never invent a
   reflection, elapsed time, save result, canvas rendering or local script run.
 
@@ -112,12 +112,9 @@ sysd-solve **Step 6** owns which deep dives a round asks and how. Through MCP:
 - Record each deep dive actually asked in `attempt.deep_dives` with its `id` copied from
   the outline, its `result` and evidence, and name the problem in `attempt.problem`.
   These results never change a pass criterion by themselves.
-- In the debrief name the asked deep dives with their results, and give the coverage only
-  as a count, such as "3 of 7 covered": those with `asked` above 0 plus the ones first
-  asked in this round. Never name or list the ones not asked. One exception, only after
-  a graded attempt ends: when something the learner drew or said there fails an agreed
-  requirement, explain that problem and the best approach. It gets no deep-dive result,
-  and a later round still asks it.
+- sysd-solve Phase 2 owns what the closing message and saved notes say about deep dives,
+  including those not asked. Its coverage count is those with `asked` above 0 plus the
+  ones first asked in this round.
 - When `deep_dives` is empty or the problem has no row, use the Step 6 fallback and omit
   `attempt.deep_dives`.
 
@@ -132,7 +129,7 @@ reasoned alternatives and self-corrections across canvas and conversation in ful
 record the final demonstrated understanding, not a provisional weak rating. An
 answer supplied by the coach is teaching, not independent evidence.
 
-Separate demonstrated gaps from **Not assessed**. For each gap name the question,
+Separate demonstrated gaps from **Not assessed**. In the closeout of progress.md, for each gap name the question,
 the learner's evidence and the specific uncertainty to revisit. If required coverage
 alone is missing, neither pass nor fail: offer to checkpoint the evidence and unasked
 questions in the WIP progress note under the existing consent rules. Do not finish
@@ -140,9 +137,9 @@ or register a review, change a due date or invent a separate failed criterion. O
 resume start with outstanding questions. If `core_assessment_incomplete` is returned,
 use this checkpoint path; do not say evidence was saved until the checkpoint succeeds.
 Other independently established unmet criteria still apply.
-Decide this before showing the best solution: when a required block or concept has no
+Decide this before sending the closing message: when a required block or concept has no
 learner evidence, none is weak and every other criterion is met, the round is a
-checkpoint, not a graded attempt.
+checkpoint, not a graded attempt, and gets no closing message.
 
 ### System Design attempts
 

@@ -64,9 +64,10 @@ domain does not complete the others. Honor an explicit switch, pause or stop.
 Each item uses its own domain's coaching and time limit. Never mix Algorithm
 assessment with System Design assessment.
 
-Keep independent attempts neutral, preserve learner reflections verbatim, and
-preview and confirm every proposed save. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. After saving, refresh the selected
-queue. An unsaved or paused attempt must not be presented as recorded or
+Keep independent attempts neutral and preserve learner reflections verbatim. End each
+attempt with the **Closing message** in `Learning/Practice/Review/AGENTS.md`, which is
+also its save preview; preview and confirm any other save. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. After `Save & continue`, refresh the selected
+queue and start its next due item. An unsaved or paused attempt must not be presented as recorded or
 completed. A session may span multiple days: a saved progress/canvas checkpoint
 is not completion or a failed attempt. Resume the selected WIP session;
 only recording an actually ended round updates its schedule, using the local
@@ -82,23 +83,25 @@ own time budgets. At the end of the sitting, wait before starting another proble
 
 ## Choose a domain for new practice
 
-When the selected review scope is complete, or the complete overview has no due
-items, ask which available domain to use for new practice and wait. Re-check
+When the complete overview has no due items, ask which available domain to use for new
+practice and wait. Re-check
 availability with `practice` without a domain at this handoff; use the returned
 availability for this phase instead of restarting the initial overview. If only one domain
 is conclusively enabled, enter it directly. If availability is partial, explain
 that before an explicit choice; if none are available, stop.
+
+After the last due review of the selected scope, stop: say that its due reviews are done
+and name any other domain that still has due work. If the learner already asked for new
+practice, offer that problem or domain by name and wait. After new practice, stop without
+starting a review.
 
 Preserve an explicitly pending new-practice domain or topic instead of asking
 again. A topic without a clear domain needs clarification. An explicit request
 to resume an existing attempt takes precedence. Do not choose the last reviewed
 domain or reuse its topic by default.
 
-After the choice, call `practice` with that domain. If it differs from the review
-scope, check and complete its due reviews before its new problem. Retain the
-now-explicit new-practice domain so completing those reviews does not ask the
-same domain question again. Use the mapped workflow's topic-input step if no
-new topic was supplied. Keep the existing assessment, reflection, registration
-and explicitly confirmed save rules.
+After the choice, call `practice` with that domain. If it has due reviews, complete
+them first, then offer the new practice by name and wait. If it has none, start the new
+problem, using the mapped workflow's topic-input step if no new topic was supplied.
 
 Show each topic with its stage and next_review date. Every review is an independent attempt judged against the domain's `pass_criteria`.

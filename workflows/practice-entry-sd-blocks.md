@@ -14,11 +14,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
   learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer, including animations with play, pause,
   replay and a design switch, are allowed and expected; the “build a widget” ban does
-  not cover them. Never show them in a placement, review or drawing check, except to
-  show the best solution after the results of a fully assessed round. Such a visual is
-  extra: the best solution also has its drawing or code as Markdown text, which is what
-  the record keeps.
-- When a primer, debrief or other feedback leads into a drawing check, finish the
+  not cover them. Never show them in a placement, review or drawing check. The best
+  solution in a closing message is Markdown text; draw it as a visual only if the learner
+  asks afterwards.
+- When a primer or other feedback leads into a drawing check, finish the
   teaching or feedback in chat, ask “Ready to draw?”, and end the turn without opening
   a canvas. Wait for a later affirmative learner reply before opening it. A direct
   request to open or resume needs no extra readiness question if no feedback is pending.
@@ -50,42 +49,18 @@ These rules replace local file steps in the upstream SD Blocks skill.
   self-correction after a neutral prompt earns full credit (`mastered`); the prompt
   itself is not substantive help. If the coach supplied the answer, don't count its
   repetition as independent evidence. Explain any remaining core gap, not new
-  requirements first introduced in the debrief. Do not reopen points already answered.
-- If ANY selected point is still **Not assessed** when the learner stops, debrief
-  the assessed evidence and list outstanding questions separately from learning gaps.
-  This is an ungraded closeout, even if every assessed point was mastered. Invite
-  optional reflection; do not offer a graded record, call `practice_finish_round`
-  or change the schedule. A separately previewed and confirmed canvas-only save is
-  still possible. End here; the graded closeout below does not apply.
-- For a fully assessed round include all selected points and every configured criterion,
-  including `points_answered` (met exactly when all graded points are mastered).
-  After reflection is supplied or skipped, show the **full proposed save in chat** before
-  requesting confirmation. Lead with **Missed / to review next time**: for each meaningful
-  gap, say what the learner demonstrated and what to do differently next time. Distinguish
-  graded gaps from extra advice; do not invent gaps. After the gaps, add
-  **Best solution** with the same text as in the debrief, not a summary: the drawing or
-  code, the difference, when the learner's is the better choice, and the sources. If the
-  learner's solution is already the best, saying so is enough.
-  Together these are the attempt's `observations`: show them once in this preview and
-  save the same text, separate from the learner's verbatim reflection.
-- Follow with **Proposed record — nothing saved yet**. Show the canvas path, its source
-  and contents, the item and attempt details, completion date, placement if applicable,
-  scenario, point results and evidence, criteria and evidence, any supplied reflection,
-  and expected schedule. Do not hide the full preview behind another click. If only a
-  screenshot was received, say the original editable scene is unavailable. Do not pass
-  a reconstruction off as the original; show any proposed replacement for review first.
-- Only after displaying the preview, offer **Save both & continue** and **Request changes**
-  using a native choice tool when available, otherwise a short reply. Requesting changes
-  writes nothing: display the revised full preview and obtain fresh confirmation. Never
-  offer to save both if either artifact is unavailable. If the canvas is unavailable or
-  the learner declines a replacement, show the full record-only preview, explicitly say
-  no canvas will be written, and offer **Save record & continue** or **Request changes**.
-  On record-only confirmation, skip `practice_save_canvas` and call `practice_finish_round`
-  with the previewed attempt. A successful record-only save completes that closeout.
-- When both writes are confirmed, save the reviewed
-  canvas with `practice_save_canvas` at the template's path, `revision: null`,
-  using the snapshot receipt or the exact reviewed scene when staging failed.
-  Then call `practice_finish_round` once, with `points` and, for a placement,
-  `placement: true`. Report each save separately; a failed canvas save does not
-  block the confirmed record. Do not advance on partial success. Retry only the missing
+  requirements first introduced in the closing message. Do not reopen points already answered.
+- When the attempt ends, follow **Judge the attempt** and **Close and save** in the
+  sd-blocks skill. If ANY selected point is still **Not assessed**, that is a
+  `⏸ NOT GRADED` closeout, even if every assessed point was mastered: do not call
+  `practice_finish_round` or change the schedule.
+- The canvas is available for saving when you hold its snapshot receipt or the exact
+  complete reviewed scene. A screenshot or your own reconstruction is neither: use the
+  **Canvas unavailable** case, skip `practice_save_canvas`, and never pass a
+  reconstruction off as the original.
+- After a save button, save the canvas first with `practice_save_canvas` at the template's
+  path, `revision: null`, using the receipt, or the scene when staging failed. Then call
+  `practice_finish_round` once, with `points` and, for a placement, `placement: true`. If
+  the canvas save fails, retry it before recording the round. If it cannot be saved, treat
+  the canvas as unavailable and send the updated closing message. Retry only the missing
   write, retaining the original attempt UUID and date.
