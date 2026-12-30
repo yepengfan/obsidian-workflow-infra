@@ -38,7 +38,7 @@ explains the prerequisites and deployment approvals.
 
 The owner maintains a private knowledge base and uses ChatGPT or Claude to
 discover notes by path, date and size, ask questions about selected notes, write
-to the Journal folder, and complete Algorithm and System Design practice with
+to the Journal folder, save book highlights and notes, and complete Algorithm and System Design practice with
 confirmed saving. System Design
 solutions in ChatGPT are drawn in an Excalidraw canvas and reviewed through chat.
 The optional Gemini web connection exposes the same MCP tools; see the
@@ -57,7 +57,7 @@ flowchart LR
     Owner -->|"Asks questions, journals and practices"| Claude
     Owner -->|"Connects an optional custom app"| Gemini
     Owner -->|"Maintains knowledge; authorizes access"| Platform
-    ChatGPT -->|"Discovers notes by metadata; reads selected notes; writes Journal notes; saves confirmed practice"| Platform
+    ChatGPT -->|"Discovers notes by metadata; reads selected notes; writes Journal and reading notes; saves confirmed practice"| Platform
     Claude -->|"Uses the same tools with a separate OAuth client"| Platform
     Gemini -->|"Uses the same tools when configured"| Platform
     Owner -->|"Draws and revises the solution"| Excalidraw
@@ -117,7 +117,7 @@ flowchart TB
     Gemini -->|"Uses the same MCP tools when configured<br/>[MCP Streamable HTTP / HTTPS]"| API
     API -->|"Invokes handler<br/>[Lambda integration]"| Server
     Server -->|"Fetches signing keys<br/>[HTTPS / JWKS]"| Auth
-    Server -->|"Reads notes; writes Journal notes; saves confirmed practice<br/>[S3 API / IAM]"| Vault
+    Server -->|"Reads notes; writes Journal and reading notes; saves confirmed practice<br/>[S3 API / IAM]"| Vault
     Server -->|"Writes request metadata<br/>[CloudWatch Logs API]"| Logs
     Indexer -->|"Logs indexing outcomes and reconciliation counts"| Logs
     Vault -->|"Emits object changes"| Events
@@ -151,6 +151,9 @@ flowchart TB
   [metadata search](docs/metadata-search.md).
 - **Journal:** `journal_write` appends to or overwrites Markdown notes under
   `Journal/` only, creating them when absent. See [Journal writes](docs/journal.md).
+- **Reading notes:** `reading_notes_write` saves one book's highlights and notes as
+  a whole Markdown file directly inside `Reading-Notes/`. See
+  [reading notes](docs/reading-notes.md).
 - **Practice:** Algorithm and System Design coaching with due reviews, and
   confirmed saves limited to approved practice paths. ChatGPT reviews System
   Design solutions in an Excalidraw canvas. See [practice](docs/practice.md).
@@ -184,6 +187,7 @@ never edit by hand.
 - [Practice workflow, review queues and staged note saving](docs/practice.md)
 - [Practice review index: indexer, deployment order and operation](docs/practice-index.md)
 - [Journal writes](docs/journal.md)
+- [Reading notes writes](docs/reading-notes.md)
 - [MCP tools, configuration and host connections](docs/mcp-server.md)
 - [Athena and S3 Metadata file discovery](docs/metadata-search.md)
 - [Artifact retention and cleanup](docs/artifact-retention.md)

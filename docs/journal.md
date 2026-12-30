@@ -3,7 +3,7 @@
 `journal_write` lets ChatGPT and Claude save Markdown into the vault's root
 `Journal/` folder, including its subfolders. It is the only general-purpose
 write tool; every other path stays read-only or limited to
-[practice](practice.md) data.
+[practice](practice.md) data and [reading notes](reading-notes.md).
 
 ## Tool
 
