@@ -41,7 +41,7 @@ configuration change alone does not grant the running Lambda write access.
 Once deployed, `practice_add_review`, `practice_record_review`,
 `practice_create_note` and `practice_update_note` are available to owners with
 both read and write OAuth scopes. The workflow previews proposed changes and
-obtains explicit save confirmation. System Design reuses the existing `/write`
+obtains explicit save confirmation; see [Closing an attempt](#closing-an-attempt). System Design reuses the existing `/write`
 OAuth scope. Refresh the connection's tool metadata after deployment; an owner
 already authorized for writes does not need a new scope.
 
@@ -56,9 +56,9 @@ Start with a generic request:
 
 Or explicitly choose a domain:
 
-> Start my Algorithm practice. Complete due reviews before a new problem.
+> Start my Algorithm practice.
 
-> Start my System Design practice. Complete due reviews before a new problem.
+> Start my System Design practice, then the Ticketmaster problem.
 
 For the second request, call `practice` with `domain: "system-design"`.
 
@@ -147,6 +147,7 @@ practice write tools.
 | `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. |
 | `practice_add_review` | Create an unstarted review object without overwriting an existing one. |
 | `practice_record_review` | Append an ended attempt/reflection and calculate scheduling deterministically. |
+| `practice_confirm_verdict` | Prepare the full record of an Algorithm attempt before its closing message; read-only. |
 | `practice_finish_round` | Close out a confirmed attempt with its criteria judgment, including System Design assessment and profile saves. |
 | `practice_rebuild_design_profile` | Rebuild the generated index; see [System Design evidence](#system-design-evidence). |
 | `practice_stage_canvas` | Stage a reviewed drawing and return its snapshot receipt. |
@@ -154,7 +155,7 @@ practice write tools.
 | `practice_create_note` | Create an approved practice data Markdown file if absent. |
 | `practice_update_note` | Apply selected unique text-anchor edits with an expected revision. |
 
-Write tools are absent from the catalog while writes are disabled.
+Write tools and `practice_confirm_verdict` are absent from the catalog while writes are disabled.
 Every write requires both the resource-bound read and write scopes and owners
 group membership. Tool annotations request careful host handling but are not
 proof of human approval. The workflow requires showing the intended change and
@@ -201,13 +202,12 @@ then the remaining due items in that domain follow date/ID order. Other domains'
 outstanding work stays visible as a summary. Each review uses its own domain's
 workflow and time limit. Pause, resume, stop and direction changes take precedence.
 
-After the chosen scope is complete, ask which available domain to use for a new
-problem, rechecking availability at the handoff. A sole confirmed enabled domain
-needs no question. Preserve explicit pending new-practice intent instead of
-asking again. If the learner chooses a different domain, finish its due reviews
-before its new problem and retain the explicit choice through that handoff.
-A complete empty overview goes straight to the new-practice domain question.
-Explicit-domain invocations keep their direct domain-specific handoff.
+Reviews and new practice never run into each other. After the last due review of the
+chosen scope, practice stops; a problem or domain the learner already asked for is
+offered by name. After new practice, no review starts by itself. A complete empty
+overview goes straight to the new-practice domain question, rechecking availability
+at the handoff; a sole confirmed enabled domain needs no question. An explicit domain
+with nothing due at the start goes straight to a new problem.
 
 This is an intentional compatibility change for callers omitting domain:
 `practice_reviews` now rejects a missing domain rather than querying Algorithm.
@@ -294,10 +294,25 @@ entry as recorded and verifies that a second pass changes nothing.
 The configured IANA timezone determines today; UTC does not silently replace
 the vault calendar. `completed_on` preserves the actual completion date on a
 later save. Future dates and dates preceding the last recorded review are
-rejected. Always invite the learner to reflect or skip. On skip, omit `reflection`;
-no reflection section is written and grading, scheduling and save confirmation are unchanged.
-Supplied reflections are stored verbatim, separate from observations
-and submitted work.
+rejected.
+
+## Closing an attempt
+
+An attempt ends with one short message. It is both the feedback and the save preview, and
+one click on its save button confirms every write it names, including the
+`practice_create_note` and `practice_update_note` files. **Closing message** in the
+imported `Learning/Practice/Review/AGENTS.md` owns its parts, buttons and special cases.
+Two parts are specific to MCP:
+
+- For an Algorithm attempt that is otherwise ready to pass, `practice_confirm_verdict` takes
+  the full proposed record before the message. The learner sees only the message.
+- A canvas can be saved only from its snapshot receipt or its exact complete scene.
+  Otherwise the closeout saves no canvas.
+
+A reflection is optional. Without one, omit `reflection`: no reflection section is written,
+and grading and scheduling are unchanged. Supplied reflections are stored verbatim,
+separate from observations and submitted work. `observations` holds the best solution only
+when it was shown before saving; otherwise it holds a short note saying so.
 
 ## Multi-day System Design practice
 
@@ -309,8 +324,8 @@ started date and resume its saved progress when the learner continues.
 
 Pausing or reaching the end of a day is not a failed attempt. Only an attempt
 that actually ended is judged. Use
-`practice_finish_round` after an ended attempt, optional learner reflection and confirmed
-saving; it delegates scheduling to the same registration flow as
+`practice_finish_round` after an ended attempt whose closing message the learner
+confirmed; it delegates scheduling to the same registration flow as
 `practice_record_review`. A paused existing review may remain due or
 overdue until that recording succeeds.
 
@@ -325,7 +340,8 @@ stage interval, still measured from that attempt's actual completion date.
 
 S3 creation uses `If-None-Match: *`; updates use the previously read ETag in
 `If-Match`. Conflicts never fall back to unconditional writes. Reread the file,
-reconcile the intended change, show the revised preview and reconfirm.
+reconcile the intended change, and show it and reconfirm when it differs from what was
+confirmed.
 `attempt_id` is stable across retries. An already recorded ID returns
 `recorded: false` without appending another round or advancing the schedule.
 
@@ -402,7 +418,7 @@ below 730 px, with no left panel. The view adjusts to the panel size until the
 learner first uses the canvas, then stays where they put it. This changes only
 the view, never the drawing (`src/practice-canvas-view.ts`).
 
-Before asking another question or requesting a canvas review, apply the stopping rule in sysd-solve. Give the final review immediately when the core flows and selected tradeoffs have been assessed, the learner asks to finish, or verified active time reaches the shortest of the returned `time_limits["system-design"]`, 45 minutes, and any shorter agreed budget. Use the evidence already available and identify any gaps. An idle or paused timer alone does not end the interview. An explicit pause keeps the round resumable.
+Before asking another question or requesting a canvas review, apply the stopping rule in sysd-solve. Start the final review immediately when the core flows and selected tradeoffs have been assessed or the learner asks to finish. When verified active time reaches the returned `time_limits["system-design"]`, ask once whether to continue or finish. Use the evidence already available and identify any gaps. An idle or paused timer alone does not end the interview. An explicit pause keeps the round resumable.
 Before every coaching turn that depends on new work, ask the learner to click
 **Review canvas** inside the editor. Review the submitted text, positions and
 connections, including changes to existing elements and deletions since the
@@ -438,9 +454,10 @@ Obsidian Markdown structure and drawing encoding, and reopen the saved drawing
 to verify it. Report any size or revision error separately from the status of
 the progress note.
 
-Initialization, progress checkpoints, planned/wip/done transitions and Phase 3
-Pattern/Insight/Log saves all require previews and explicit confirmation. This
-MCP rule replaces the upstream skill's automatic file writes. Mark a session
+Initialization, planned/wip/done transitions and checkpoints outside step autosave each
+require a preview and explicit confirmation. At the end of an attempt,
+[the closing message](#closing-an-attempt) covers progress.md, the canvas and the
+Pattern/Insight/Log saves with one confirmation. Mark a session
 done only after its agreed saves succeed. Host rendering, manual edits, fresh
 widget-context reads, confirmation and native Obsidian rendering require live
 acceptance checks after deployment; local MCP tests cannot prove host UI behavior.
@@ -728,4 +745,5 @@ never calls the SD Blocks module.
   triage of the not-enrolled core blocks first, which names them, so that
   attempt does not meet `no_substantive_help`. Other gaps become neutral Deep
   Dives questions. Blocks.md stays read-only to the server: the skill drafts a
-  missing row in the debrief for the learner to confirm and add.
+  missing row after the closeout, once the best solution was shown, for the learner to
+  confirm and add.

@@ -1527,6 +1527,18 @@ it.each([
   expect(store.files.get(root + otherPath)).toBe(before.get(root + otherPath));
 });
 
+it('points MCP clients to sections that the imported practice guides define', () => {
+  const guide = (path: string) => (bundle.documents as Record<string, { text: string }>)[path]!.text;
+  const shared = guide('Learning/Practice/Review/AGENTS.md');
+  for (const text of [bundle.adapter, bundle.entry, bundle.overview]) expect(text).toContain('**Closing message** in');
+  for (const heading of ['## Closing message', '## Interactive entry']) expect(shared).toContain(`\n${heading}\n`);
+  for (const label of ['**Canvas unavailable**', '`⏸ NOT GRADED`', '`Add a reflection`', '`Save & continue`', '`Accepted - save`',
+    'Best solution not viewed', 'Best solution shown after saving']) expect(shared).toContain(label);
+  expect(guide('.agents/skills/algo-solve/SKILL.md')).toContain('\n## Close the attempt\n');
+  for (const heading of ['## Judge the attempt', '## Close and save']) expect(guide('.agents/skills/sd-blocks/SKILL.md')).toContain(`\n${heading}\n`);
+  expect(guide('.agents/skills/sysd-solve/SKILL.md')).toContain('\n## Phase 2 - ');
+});
+
 it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, with its drawing and code, exactly as sent through MCP', async domain => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
@@ -1534,7 +1546,7 @@ it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, w
   const { store, index } = setup(), options = settings();
   const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
   const client = new Client({ name: 'best-solution', version: '1' });
-  const observations = ['**Missed / to review next time**', '', '- Retry after a lost race.', '', '**Best solution**', '',
+  const observations = ['**⚠️ Fix next time**', '', '- Retry after a lost race.', '', '**💡 Best solution**', '',
     '```text', 'Client ──▶ API ──▶ Postgres', '            │         ▲', '            └─▶ Redis ┘  (hold, TTL 10 min)', '', '### not a heading', '```', '',
     '```sql', 'UPDATE seats', "   SET holder = $1, version = version + 1", ' WHERE id = $2 AND version = $3;  -- 0 rows: retry', '```', '',
     'Yours locks the row, which is the better choice when most requests conflict.', '', 'Source: [[Dealing with Contention]]; the TTL is my own judgment.'].join('\n');
