@@ -22,12 +22,13 @@ export const unexpectedStructure = (problem: string) => new OperationError('unex
 
 interface Heading { level: number; line: string; start: number; end: number }
 
-/** Finds headings outside code fences and HTML comments. `open` means one of those never ends. */
-function scan(text: string): { headings: Heading[]; open: boolean } {
-  const headings: Heading[] = [];
+/** Finds headings outside code fences and HTML comments. `open` means one of those never ends; `unfenced` is the lines outside code fences. */
+function scan(text: string): { headings: Heading[]; open: boolean; unfenced: string[] } {
+  const headings: Heading[] = [], unfenced: string[] = [];
   let fence: string | undefined, comment = false, start = 0;
   for (const line of text.split('\n')) {
     const marker = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u.exec(line)?.[1];
+    if (!fence && (comment || !marker)) unfenced.push(line);
     if (comment) comment = !line.includes('-->');
     else if (fence) {
       if (marker?.startsWith(fence) && line.trim() === marker) fence = undefined;
@@ -39,7 +40,7 @@ function scan(text: string): { headings: Heading[]; open: boolean } {
     }
     start += line.length + 1;
   }
-  return { headings, open: comment || fence !== undefined };
+  return { headings, open: comment || fence !== undefined, unfenced };
 }
 
 interface Section { start: number; end: number; line: string; chapter?: number; headings: Heading[] }
@@ -102,11 +103,13 @@ function hasEntry(block: string, text: string): boolean {
 
 /**
  * True when new text would leave an HTML or Obsidian (`%%`) comment open and so hide
- * what follows it. Stricter than `scan`, which must find headings as Markdown does.
+ * what follows it. Stricter than `scan`, which must find headings as Markdown does:
+ * only code fences and code spans within one line count as code, because a span
+ * cannot cross a paragraph or list item.
  */
 function leavesCommentOpen(text: string): boolean {
-  const withoutCode = text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, '');
-  return /<!--|%%/u.test(withoutCode.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/gu, ''));
+  const prose = scan(text).unfenced.map(line => line.replace(/(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)/gu, '')).join('\n');
+  return /<!--|%%/u.test(prose.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/gu, ''));
 }
 
 /** Cleans line endings and outer blank lines only; every word stays as the reader wrote it. */

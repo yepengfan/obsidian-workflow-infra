@@ -154,12 +154,12 @@ describe('understanding.md', () => {
     await expect(write({ chapter: 1, map, understanding: words })).rejects.toMatchObject({ code: 'unexpected_structure', guidance: expect.any(String) });
     expect(bucket.puts).toHaveLength(0);
   });
-  it.each(['## Ch3. Lenses: A Short History', '文字\n### 我的理解（你的话，原文）\n更多', '# x', '```\n没有结束', '<!-- 没有结束', '我觉得 <!--', '我觉得 %% 后面', '`a` <!-- `-->`', ' \n ', '坏字符 \ud800'])('refuses reader text %j instead of changing it', async text => {
+  it.each(['## Ch3. Lenses: A Short History', '文字\n### 我的理解（你的话，原文）\n更多', '# x', '```\n没有结束', '<!-- 没有结束', '我觉得 <!--', '我觉得 %% 后面', '`a` <!-- `-->`', '一个 ` 号 %%\n\n另一个 ` 号', '- 一个 ` <!--\n- 另一个 `', '\\` %% \\`', '```\n代码\n```\n%%', ' \n ', '坏字符 \ud800'])('refuses reader text %j instead of changing it', async text => {
     const { bucket, write } = setup();
     await expect(write({ understanding: text })).rejects.toMatchObject({ code: 'invalid_understanding' });
     expect(bucket.puts).toHaveLength(0);
   });
-  it.each(['写法是 `<!--` 和 `%%`', '有 <!-- 备注 --> 也有 %%私人%% 的', '```\n<!--\n%%\n```\n之后'])('accepts closed or quoted comment marks in %j', async text => {
+  it.each(['写法是 `<!--` 和 `%%`', '有 <!-- 备注 --> 也有 %%私人%% 的', '```\n<!--\n\n%% `\n```\n之后', '``有 ` 和 %% 号``'])('accepts closed or quoted comment marks in %j', async text => {
     const { bucket, write } = setup();
     await expect(write({ understanding: text })).resolves.toMatchObject({ understanding: 'saved' });
     expect(bucket.get(record)).toContain(`${OWN}\n\n${text}\n\n${chapter3}`);
