@@ -154,9 +154,21 @@ describe('understanding.md', () => {
     await expect(write({ chapter: 1, map, understanding: words })).rejects.toMatchObject({ code: 'unexpected_structure', guidance: expect.any(String) });
     expect(bucket.puts).toHaveLength(0);
   });
-  it.each(['## Ch3. Lenses: A Short History', '文字\n### 我的理解（你的话，原文）\n更多', '# x', '```\n没有结束', '<!-- 没有结束', ' \n ', '坏字符 \ud800'])('refuses reader text %j instead of changing it', async text => {
+  it.each(['## Ch3. Lenses: A Short History', '文字\n### 我的理解（你的话，原文）\n更多', '# x', '```\n没有结束', '<!-- 没有结束', '我觉得 <!--', '我觉得 %% 后面', '`a` <!-- `-->`', ' \n ', '坏字符 \ud800'])('refuses reader text %j instead of changing it', async text => {
     const { bucket, write } = setup();
     await expect(write({ understanding: text })).rejects.toMatchObject({ code: 'invalid_understanding' });
+    expect(bucket.puts).toHaveLength(0);
+  });
+  it.each(['写法是 `<!--` 和 `%%`', '有 <!-- 备注 --> 也有 %%私人%% 的', '```\n<!--\n%%\n```\n之后'])('accepts closed or quoted comment marks in %j', async text => {
+    const { bucket, write } = setup();
+    await expect(write({ understanding: text })).resolves.toMatchObject({ understanding: 'saved' });
+    expect(bucket.get(record)).toContain(`${OWN}\n\n${text}\n\n${chapter3}`);
+  });
+  it('refuses a map that leaves a comment open', async () => {
+    const { bucket, write } = setup();
+    for (const change of [{ outline: '- 雾 <!--' }, { concepts: [{ term: '雾号 %%', explanation: 'x' }] }, { concepts: [{ term: '雾号', explanation: 'x <!-- y' }] }]) {
+      await expect(write({ map: { ...map, ...change } })).rejects.toMatchObject({ code: 'invalid_map' });
+    }
     expect(bucket.puts).toHaveLength(0);
   });
   it('keeps headings inside a closed code block and smaller headings as the reader wrote them', async () => {

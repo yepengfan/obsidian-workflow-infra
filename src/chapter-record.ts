@@ -100,23 +100,32 @@ function hasEntry(block: string, text: string): boolean {
   return false;
 }
 
+/**
+ * True when new text would leave an HTML or Obsidian (`%%`) comment open and so hide
+ * what follows it. Stricter than `scan`, which must find headings as Markdown does.
+ */
+function leavesCommentOpen(text: string): boolean {
+  const withoutCode = text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, '');
+  return /<!--|%%/u.test(withoutCode.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/gu, ''));
+}
+
 /** Cleans line endings and outer blank lines only; every word stays as the reader wrote it. */
 export function readerText(value: string): string {
   const text = value.replace(/\r\n?/gu, '\n').replace(/^(?:[ \t]*\n)+/u, '').trimEnd();
   const { headings, open } = scan(text);
   // Broken Unicode could not be stored as sent.
-  if (!text || open || headings.some(heading => heading.level <= 3) || Buffer.from(text).toString() !== text) {
+  if (!text || open || leavesCommentOpen(text) || headings.some(heading => heading.level <= 3) || Buffer.from(text).toString() !== text) {
     throw new OperationError('invalid_understanding', undefined, 'Nothing was saved. The text must not be blank, contain a line that starts with #, ## or ###, or leave a code block or comment open, because that would break the chapter record. Ask the reader how to change it; do not reword it yourself.');
   }
   return text;
 }
 
-export function mapOutline(value: string): string {
-  const lines = value.replace(/\r\n?/gu, '\n').split('\n').map(line => line.trimEnd()).filter(Boolean);
-  if (!lines.length || !lines.every(line => /^[ \t]*- \S/u.test(line))) {
-    throw new OperationError('invalid_map', undefined, 'Nothing was saved. Every line of map.outline must be a "- " bullet, indented by two spaces per level.');
+export function cleanMap({ outline, concepts }: ChapterMap): ChapterMap {
+  const lines = outline.replace(/\r\n?/gu, '\n').split('\n').map(line => line.trimEnd()).filter(Boolean);
+  if (!lines.length || !lines.every(line => /^[ \t]*- \S/u.test(line)) || [outline, ...concepts.flatMap(({ term, explanation }) => [term, explanation])].some(leavesCommentOpen)) {
+    throw new OperationError('invalid_map', undefined, 'Nothing was saved. Every line of map.outline must be a "- " bullet, indented by two spaces per level, and no text may leave a comment (<!-- or %%) open.');
   }
-  return lines.join('\n');
+  return { outline: lines.join('\n'), concepts };
 }
 
 /** Checks the finished text against the original, independently of how the edit was built. */

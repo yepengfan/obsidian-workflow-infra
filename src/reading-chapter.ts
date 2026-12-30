@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { editChapter, mapOutline, readerText, recordHeader, unexpectedStructure, type ChapterEdit } from './chapter-record.js';
+import { cleanMap, editChapter, readerText, recordHeader, unexpectedStructure, type ChapterEdit } from './chapter-record.js';
 import { OperationError } from './errors.js';
 import { parseFrontmatter } from './frontmatter.js';
 import type { NoteStore, NoteWriter } from './note-store.js';
@@ -46,7 +46,7 @@ export class ReadingChapter {
     const folder = validPath(BOOKS_ROOT + book, true);
     const path = validPath(`${folder}understanding.md`), metaPath = validPath(`${folder}meta.md`);
     const cleaned = {
-      map: input.map && { ...input.map, outline: mapOutline(input.map.outline) },
+      map: input.map && cleanMap(input.map),
       understanding: input.understanding === undefined ? undefined : readerText(input.understanding),
     };
     const fields = (['map', 'understanding'] as const satisfies readonly ProgressField[]).filter(field => cleaned[field] !== undefined);
