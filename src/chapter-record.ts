@@ -80,8 +80,9 @@ function findChapter(text: string, edit: Pick<ChapterEdit, 'chapter' | 'heading'
   return { all, target: { ...section, mapStart: map!.end, mapEnd: understanding!.start, understandingStart: understanding!.end } };
 }
 
+const renderConcept = ({ term, explanation }: ChapterMap['concepts'][number]) => `- **${term}**：${explanation}`;
 const renderMap = ({ outline, concepts }: ChapterMap) =>
-  `\n**思维导图**\n\n${outline}\n\n**核心概念**\n\n${concepts.map(({ term, explanation }) => `- **${term}**：${explanation}`).join('\n')}\n\n`;
+  `\n**思维导图**\n\n${outline}\n\n**核心概念**\n\n${concepts.map(renderConcept).join('\n')}\n\n`;
 
 /** Newlines needed so that text added after `before` starts below one blank line. */
 const gap = (before: string) => before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
@@ -125,7 +126,7 @@ export function readerText(value: string): string {
 
 export function cleanMap({ outline, concepts }: ChapterMap): ChapterMap {
   const lines = outline.replace(/\r\n?/gu, '\n').split('\n').map(line => line.trimEnd()).filter(Boolean);
-  if (!lines.length || !lines.every(line => /^[ \t]*- \S/u.test(line)) || [outline, ...concepts.flatMap(({ term, explanation }) => [term, explanation])].some(leavesCommentOpen)) {
+  if (!lines.length || !lines.every(line => /^[ \t]*- \S/u.test(line)) || [outline, ...concepts.map(renderConcept)].some(leavesCommentOpen)) {
     throw new OperationError('invalid_map', undefined, 'Nothing was saved. Every line of map.outline must be a "- " bullet, indented by two spaces per level, and no text may leave a comment (<!-- or %%) open.');
   }
   return { outline: lines.join('\n'), concepts };

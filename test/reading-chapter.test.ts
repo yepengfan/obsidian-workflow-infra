@@ -166,7 +166,8 @@ describe('understanding.md', () => {
   });
   it('refuses a map that leaves a comment open', async () => {
     const { bucket, write } = setup();
-    for (const change of [{ outline: '- 雾 <!--' }, { concepts: [{ term: '雾号 %%', explanation: 'x' }] }, { concepts: [{ term: '雾号', explanation: 'x <!-- y' }] }]) {
+    for (const change of [{ outline: '- 雾 <!--' }, { concepts: [{ term: '雾号 %%', explanation: 'x' }] }, { concepts: [{ term: '雾号', explanation: 'x <!-- y' }] },
+      ...['``` %% 私人', '~~~ <!-- x'].flatMap(text => [{ concepts: [{ term: text, explanation: 'x' }] }, { concepts: [{ term: '雾号', explanation: text }] }]), { outline: '- ``` %% 私人' }]) {
       await expect(write({ map: { ...map, ...change } })).rejects.toMatchObject({ code: 'invalid_map' });
     }
     expect(bucket.puts).toHaveLength(0);
