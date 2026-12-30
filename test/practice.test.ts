@@ -1527,6 +1527,18 @@ it.each([
   expect(store.files.get(root + otherPath)).toBe(before.get(root + otherPath));
 });
 
+it('points MCP clients to sections that the imported practice guides define', () => {
+  const guide = (path: string) => (bundle.documents as Record<string, { text: string }>)[path]!.text;
+  const shared = guide('Learning/Practice/Review/AGENTS.md');
+  for (const text of [bundle.adapter, bundle.entry, bundle.overview]) expect(text).toContain('**Closing message** in');
+  for (const heading of ['## Closing message', '## Interactive entry']) expect(shared).toContain(`\n${heading}\n`);
+  for (const label of ['**Canvas unavailable**', '`⏸ NOT GRADED`', '`Add a reflection`', '`Save & continue`', '`Accepted - save`',
+    'Best solution not viewed', 'Best solution shown after saving']) expect(shared).toContain(label);
+  expect(guide('.agents/skills/algo-solve/SKILL.md')).toContain('\n## Close the attempt\n');
+  for (const heading of ['## Judge the attempt', '## Close and save']) expect(guide('.agents/skills/sd-blocks/SKILL.md')).toContain(`\n${heading}\n`);
+  expect(guide('.agents/skills/sysd-solve/SKILL.md')).toContain('\n## Phase 2 - ');
+});
+
 it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, with its drawing and code, exactly as sent through MCP', async domain => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
