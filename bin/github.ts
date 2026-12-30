@@ -10,4 +10,4 @@ const aws = storageSchema.parse(JSON.parse(fs.readFileSync('config/storage.json'
 const github = loadGitHubConfig(aws.region);
 const options = mcpAppSchema.parse(JSON.parse(fs.readFileSync('config/mcp-runtime.json', 'utf8')));
 new GitHubTrustStack(app, 'ObsidianGitHubTrust', aws, github,
-  mcpResources(aws, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled));
+  mcpResources(aws, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled, options.readingChapter.writesEnabled));

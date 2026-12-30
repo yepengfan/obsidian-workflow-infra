@@ -38,7 +38,7 @@ explains the prerequisites and deployment approvals.
 
 The owner maintains a private knowledge base and uses ChatGPT or Claude to
 discover notes by path, date and size, ask questions about selected notes, write
-to the Journal folder, save book highlights and notes, and complete Algorithm and System Design practice with
+to the Journal folder, save book highlights, notes and chapter records, and complete Algorithm and System Design practice with
 confirmed saving. System Design
 solutions in ChatGPT are drawn in an Excalidraw canvas and reviewed through chat.
 The optional Gemini web connection exposes the same MCP tools; see the
@@ -154,6 +154,9 @@ flowchart TB
 - **Reading notes:** `reading_notes_write` saves one book's highlights and notes as
   a whole Markdown file directly inside `Reading-Notes/`. See
   [reading notes](docs/reading-notes.md).
+- **Reading chapters:** `reading_chapter_write` saves one chapter's AI map and the
+  reader's own words into a book's `understanding.md` and updates its progress.
+  See [reading chapters](docs/reading-chapter.md).
 - **Practice:** Algorithm and System Design coaching with due reviews, and
   confirmed saves limited to approved practice paths. ChatGPT reviews System
   Design solutions in an Excalidraw canvas. See [practice](docs/practice.md).
@@ -188,6 +191,7 @@ never edit by hand.
 - [Practice review index: indexer, deployment order and operation](docs/practice-index.md)
 - [Journal writes](docs/journal.md)
 - [Reading notes writes](docs/reading-notes.md)
+- [Reading chapter writes](docs/reading-chapter.md)
 - [MCP tools, configuration and host connections](docs/mcp-server.md)
 - [Athena and S3 Metadata file discovery](docs/metadata-search.md)
 - [Artifact retention and cleanup](docs/artifact-retention.md)

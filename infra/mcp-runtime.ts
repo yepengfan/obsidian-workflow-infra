@@ -29,6 +29,7 @@ export function addMcpRuntime(scope: Construct, deployment: McpDeploymentConfig,
   if (options.practice.writesEnabled !== (deployment.practiceWrites ?? false)) throw Error('Practice write configuration must match the IAM boundary');
   if (options.journal.writesEnabled !== (deployment.journalWrites ?? false)) throw Error('Journal write configuration must match the IAM boundary');
   if (options.readingNotes.writesEnabled !== (deployment.readingNotesWrites ?? false)) throw Error('Reading notes write configuration must match the IAM boundary');
+  if (options.readingChapter.writesEnabled !== (deployment.readingChapterWrites ?? false)) throw Error('Reading chapter write configuration must match the IAM boundary');
   const writes = vaultWritesEnabled(options);
   const ownerGroup = new CfnUserPoolGroup(scope, 'OwnersGroup', {
     userPoolId: pool.ref, groupName: options.ownerGroup,
@@ -44,7 +45,7 @@ export function addMcpRuntime(scope: Construct, deployment: McpDeploymentConfig,
   const resourceServer = new CfnUserPoolResourceServer(scope, 'NotesResourceServer', {
     userPoolId: pool.ref, identifier: endpoint, name: 'Private Obsidian notes',
     scopes: [{ scopeName: 'read', scopeDescription: 'Read explicitly selected private Markdown notes' },
-      ...(writes ? [{ scopeName: 'write', scopeDescription: 'Save confirmed practice data, Journal notes and reading notes only' }] : [])],
+      ...(writes ? [{ scopeName: 'write', scopeDescription: 'Save confirmed practice data, Journal notes, reading notes and book chapter records only' }] : [])],
   });
   resourceServer.overrideLogicalId('NotesResourceServer');
   // Cognito binds custom scopes to the requested resource-server identifier.
