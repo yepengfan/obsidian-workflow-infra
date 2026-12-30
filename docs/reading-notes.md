@@ -2,7 +2,8 @@
 
 `reading_notes_write` saves one book's Reading Notes file: its highlights (📌) and
 notes (💭), grouped by chapter, as a whole Markdown file directly inside the
-vault's root `Reading-Notes/` folder. It writes no other note.
+vault's root `Reading-Notes/` folder. It writes no other note. A chapter's map and
+the reader's own understanding belong to [`reading_chapter_write`](reading-chapter.md).
 
 ## Tool
 

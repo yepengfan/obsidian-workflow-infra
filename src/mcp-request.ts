@@ -15,6 +15,8 @@ function toolResult(signal: AbortSignal, limit: number, challenge: string) {
     } catch (error) {
       if (error instanceof AuthError) return { isError: true, content: [{ type: 'text' as const, text: 'authentication_required' }],
         ...(error.status === 401 ? { _meta: { 'mcp/www_authenticate': challenge } } : {}) };
+      // Guidance is more precise than a timeout: it can say that part of the work is saved.
+      if (error instanceof OperationError && error.guidance) return { isError: true, content: [{ type: 'text' as const, text: `${error.code}: ${error.guidance}` }] };
       const code = signal.aborted ? 'timeout' : error instanceof OperationError ? error.code : 'note_unavailable';
       return { isError: true, content: [{ type: 'text' as const, text: code }] };
     }

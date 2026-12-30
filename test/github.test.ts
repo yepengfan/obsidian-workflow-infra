@@ -160,7 +160,7 @@ describe('GitHub OIDC foundation', () => {
     // The local SSO procedure uploads the minified template as --template-body.
     // Synthesize the production configuration, as bin/github.ts does.
     const options = mcpAppSchema.parse(JSON.parse(fs.readFileSync('config/mcp-runtime.json', 'utf8')));
-    const deployment = mcpResources(storage, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled);
+    const deployment = mcpResources(storage, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled, options.readingChapter.writesEnabled);
     const template = Template.fromStack(new GitHubTrustStack(new App(), 'Trust', storage, github, deployment)).toJSON();
     expect(Buffer.byteLength(JSON.stringify(template))).toBeLessThan(51200 * 0.9);
   });

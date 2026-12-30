@@ -182,7 +182,7 @@ it('enables the committed Gemini client for the owner redirect', () => {
   expect(options.claudeCallbackUrls).toEqual(['https://claude.ai/api/mcp/auth_callback']);
   expect(options.allowedOrigins).toEqual(['https://chatgpt.com', 'https://claude.ai']);
   const stack = new CognitoStack(new App(), 'Committed', aws, cognito,
-    mcpResources(aws, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled),
+    mcpResources(aws, github.runtimeRoleName, options.notePrefix, options.practice.writesEnabled, options.metadataSearch, options.journal.writesEnabled, options.readingNotes.writesEnabled, options.readingChapter.writesEnabled),
     { options, code, noteBucket: aws.buckets.vault.name });
   const template = Template.fromStack(stack).toJSON();
   expect(template.Resources.GeminiClient.Properties.ClientName).toBe('obsidian-gemini');
@@ -234,4 +234,13 @@ it('adds the shared write scope for reading notes only when its IAM boundary mat
   const resources = Template.fromStack(stack).toJSON().Resources;
   expect(resources.NotesResourceServer.Properties.Scopes.map((scope: { ScopeName: string }) => scope.ScopeName)).toEqual(['read', 'write']);
   expect(JSON.parse(resources.McpFunction.Properties.Environment.Variables.MCP_OPTIONS).readingNotes).toEqual({ writesEnabled: true });
+});
+
+it('adds the shared write scope for reading chapters only when its IAM boundary matches', () => {
+  const options = mcpAppSchema.parse({ notePrefix: '', callbackUrls: ['https://chatgpt.com/connector/oauth/exact-callback-id'], readingChapter: { writesEnabled: true } });
+  expect(() => new CognitoStack(new App(), 'Mismatch', aws, cognito, deployment, { options, code, noteBucket: aws.buckets.vault.name })).toThrow('Reading chapter write configuration');
+  const stack = new CognitoStack(new App(), 'Matching', aws, cognito, { ...deployment, readingChapterWrites: true }, { options, code, noteBucket: aws.buckets.vault.name });
+  const resources = Template.fromStack(stack).toJSON().Resources;
+  expect(resources.NotesResourceServer.Properties.Scopes.map((scope: { ScopeName: string }) => scope.ScopeName)).toEqual(['read', 'write']);
+  expect(JSON.parse(resources.McpFunction.Properties.Environment.Variables.MCP_OPTIONS).readingChapter).toEqual({ writesEnabled: true });
 });

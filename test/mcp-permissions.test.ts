@@ -12,8 +12,8 @@ const storage = storageSchema.parse(JSON.parse(fs.readFileSync('config/storage.j
 const config = loadGitHubConfig(storage.region);
 const settings = mcpResources(storage, config.runtimeRoleName);
 type Statement = { Action: string | string[]; Resource: unknown; Effect: string; Condition?: Record<string, Record<string, unknown>> };
-function build(prefix = '', practiceWrites = false, journalWrites = false, readingNotesWrites = false) {
-  const stack = new GitHubTrustStack(new App(), 'Trust', storage, config, { ...settings, notePrefix: prefix, practiceWrites, journalWrites, readingNotesWrites });
+function build(prefix = '', practiceWrites = false, journalWrites = false, readingNotesWrites = false, readingChapterWrites = false) {
+  const stack = new GitHubTrustStack(new App(), 'Trust', storage, config, { ...settings, notePrefix: prefix, practiceWrites, journalWrites, readingNotesWrites, readingChapterWrites });
   const template = Template.fromStack(stack);
   const statements = (name: string): Statement[] => {
     const [id] = Object.entries(template.findResources('AWS::IAM::Role')).find(([, r]) => r.Properties.RoleName === name)!;
@@ -56,6 +56,21 @@ describe('MCP runtime permission boundary', () => {
       Resource: stack.resolve(`arn:${stack.partition}:s3:::${storage.buckets.vault.name}/${prefix}Reading-Notes/*.md`),
       Condition: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' } } }]);
     expect(runtime).toHaveLength(without.length + 1);
+  });
+  it.each(['', 'Knowledge/'])('adds only conditional, encrypted writes of a book\'s two files under prefix %j', prefix => {
+    const { stack, statements } = build(prefix, true, true, true, true);
+    const without = build(prefix, true, true, true).statements(settings.runtimeRoleName).map(s => JSON.stringify(s));
+    const runtime = statements(settings.runtimeRoleName);
+    const object = (path: string) => stack.resolve(`arn:${stack.partition}:s3:::${storage.buckets.vault.name}/${prefix}Learning/Books/${path}`);
+    expect(runtime.filter(s => !without.includes(JSON.stringify(s)))).toEqual([
+      { Effect: 'Allow', Action: 's3:PutObject', Resource: object('*/understanding.md'),
+        Condition: { StringEquals: { 's3:if-none-match': '*', 's3:x-amz-server-side-encryption': 'AES256' } } },
+      { Effect: 'Allow', Action: 's3:PutObject', Resource: [object('*/understanding.md'), object('*/meta.md')],
+        Condition: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' }, Null: { 's3:if-match': 'false' } } },
+      // IAM `*` also matches `/`, so files below a book's own folder are denied again.
+      { Effect: 'Deny', Action: 's3:PutObject', Resource: [object('*/*/understanding.md'), object('*/*/meta.md')] },
+    ]);
+    expect(runtime).toHaveLength(without.length + 3);
   });
   it('keeps note access out of every CI role and the CloudFormation role', () => {
     const { statements } = build();

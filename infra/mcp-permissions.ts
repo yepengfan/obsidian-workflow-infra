@@ -1,5 +1,6 @@
 import { journalWriteResources } from '../src/journal.js';
 import { practiceWriteResources } from '../src/practice-options.js';
+import { readingChapterWriteResources } from '../src/reading-chapter.js';
 import { readingNotesWriteResources } from '../src/reading-notes.js';
 import { Stack } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -14,6 +15,7 @@ export const mcpDeploymentSchema = z.strictObject({
   metadataSearch: z.boolean().optional(),
   journalWrites: z.boolean().optional(),
   readingNotesWrites: z.boolean().optional(),
+  readingChapterWrites: z.boolean().optional(),
   functionName: z.string().regex(/^obsidian-mcp-[a-z0-9-]+$/u).max(64),
   runtimeRoleName: z.string().regex(/^obsidian-mcp-[a-z0-9-]+$/u).max(64),
   apiName: z.string().regex(/^obsidian-mcp(?:-[a-z0-9-]+)?$/u).max(64),
@@ -37,7 +39,7 @@ export function grantMcpRuntime(
   const group = arn('logs', `log-group:/aws/lambda/${settings.functionName}`);
   const runtime = new iam.Role(stack, 'McpRuntimeRole', {
     roleName: settings.runtimeRoleName, assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
-    description: settings.practiceWrites || settings.journalWrites || settings.readingNotesWrites ? 'Read selected Obsidian notes and save approved practice, Journal and reading notes data' : 'Read-only selected Obsidian notes and write only MCP execution logs',
+    description: settings.practiceWrites || settings.journalWrites || settings.readingNotesWrites || settings.readingChapterWrites ? 'Read selected Obsidian notes and save approved practice, Journal, reading notes and book chapter data' : 'Read-only selected Obsidian notes and write only MCP execution logs',
   });
   runtime.addToPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [vault],
     conditions: { StringLike: { 's3:prefix': [`${settings.notePrefix}*`] }, StringEquals: { 's3:delimiter': '/' }, NumericLessThanEquals: { 's3:max-keys': 100 } } }));
@@ -63,6 +65,16 @@ export function grantMcpRuntime(
     runtime.addToPolicy(new iam.PolicyStatement({ actions: ['s3:PutObject'],
       resources: readingNotesWriteResources.map(path => `${vault}/${settings.notePrefix}${path}`),
       conditions: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' } } }));
+  }
+  if (settings.readingChapterWrites) {
+    // Only understanding.md can be created; both files are otherwise replaced at an exact revision.
+    const objects = (paths: string[]) => paths.map(path => `${vault}/${settings.notePrefix}${path}`);
+    const { create, update, nested } = readingChapterWriteResources;
+    runtime.addToPolicy(new iam.PolicyStatement({ actions: ['s3:PutObject'], resources: objects(create),
+      conditions: { StringEquals: { 's3:if-none-match': '*', 's3:x-amz-server-side-encryption': 'AES256' } } }));
+    runtime.addToPolicy(new iam.PolicyStatement({ actions: ['s3:PutObject'], resources: objects(update),
+      conditions: { StringEquals: { 's3:x-amz-server-side-encryption': 'AES256' }, Null: { 's3:if-match': 'false' } } }));
+    runtime.addToPolicy(new iam.PolicyStatement({ effect: iam.Effect.DENY, actions: ['s3:PutObject'], resources: objects(nested) }));
   }
   runtime.addToPolicy(new iam.PolicyStatement({ actions: ['logs:CreateLogStream', 'logs:PutLogEvents'], resources: [`${group}:log-stream:*`] }));
   grantPracticeIndex(stack, storage.buckets.vault.name, settings, execution, runtime);
