@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Block, BlockMap } from './block-map.js';
 import { textCanvas } from './design-canvas.js';
 import { PracticeError } from './errors.js';
-import { examinedResultSchema, examinedRotation, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
+import { coverageTable, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
 import { practiceDomains } from './practice-domains.js';
 import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import type { HistoryEntry } from './srs/history.js';
@@ -56,6 +56,13 @@ export function pointRotation(block: Block, history: readonly HistoryEntry[]): P
   return examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
     ({ id: target.id, text: target.text, examined: count, last_result, last_examined: last_date }));
 }
+
+/**
+ * Every point of the block after the round at index `current`; see
+ * `coverageTable`. A point is named by its id, since its text often holds the answer.
+ */
+export const pointCoverage = (block: Block, history: readonly HistoryEntry[], current: number) =>
+  coverageTable('points', block.title, block.points.map(point => ({ id: point.id, name: point.id.replaceAll('-', ' ') })), examinedRounds(HEADING, history), current);
 
 export interface BlockItemState { id: string; status: string; stage: number; next_review: string | null }
 

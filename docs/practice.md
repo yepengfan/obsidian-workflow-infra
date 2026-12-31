@@ -700,6 +700,31 @@ history section and the rotation it shares with SD Blocks points.
   round. The server does not enforce the limit of three, so a round that asked more
   can still be recorded truthfully.
 
+## Coverage after a saved round
+
+A successful `practice_finish_round` or `practice_record_review`, also a retry,
+returns `coverage` for SD Blocks and System Design, so a client never counts by hand.
+
+- `{status: "ready", tables}` has one table of the block's `points`, or two for the
+  problem: `deep_dives` and `core_blocks`. A table is
+  `{kind, title, covered, total, rows}` and a row is
+  `{id, name, examined, last_result, last_examined, this_round}`. This round's rows
+  come first, then those examined earlier, then those never examined.
+- A point's `name` is its id with spaces, because its description often holds the
+  answer. Deep dives use their heading and core blocks the block's title.
+- Points and deep dives are counted from the item's history. Core blocks are counted
+  from the block-tagged observations in the session note of each round, once per
+  round with the weakest answer. SD Blocks reviews never count for a problem, and a
+  round without per-target results or a session counts nothing.
+- `{status: "unavailable", reason}` never means the save failed. The coverage is worked
+  out after the save is confirmed, with its own time limit. `problem_not_named` is a
+  System Design attempt recorded without `problem`; other reasons are error codes.
+- The item keeps each attempt's problem in `attempt_subjects`, written with the attempt. A
+  retry uses that one, whatever problem it names.
+- It names targets no round has asked, so no tool returns it before a save, and it is
+  never written into a note. It also covers an item the round has just archived, which
+  `practice_review` refuses.
+
 ## Pre-problem check and roadmap
 
 The System Design module prepares new practice from the block map and the

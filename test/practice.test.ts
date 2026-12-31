@@ -2280,3 +2280,153 @@ describe('the pre-problem check and the roadmap', () => {
     }
   });
 });
+
+describe('coverage after a saved round', () => {
+  const breakdown = sd + 'Question Breakdowns/Ticketmaster.md';
+  const blockId = 'sdb-dealing-with-contention', blockKey = items + blockId + '.md', designKey = items + designRequest.id + '.md';
+  const blockTopic = { id: blockId, domain: 'sd-blocks' as const, title: 'Dealing with Contention', prompt: 'Review the building block in a fresh scenario.' };
+  const progressPath = (folder: string) => `Learning/Practice/System-Design/Solutions/${folder}/progress.md`;
+  type Performance = 'mastered' | 'partial' | 'weak' | 'uncovered';
+  const observe = (id: string, block: string, performance: Performance, learner = true) =>
+    ({ observation_id: id, concept_id: 'contention.lock', block, performance, learner, summary: 's', anchor: 'a' });
+  const dive = (id: string, result: 'mastered' | 'partial' | 'weak') => ({ id, result, evidence: `Answered ${id}.` });
+  const env = () => {
+    const all = setup();
+    all.store.files.set(breakdown, '# Tickets\n## Potential Deep Dives\n### 1) Alpha?\n### 2) Beta?\n### 3) Gamma?\n');
+    all.store.files.set(blockMapPath, blockMapText.replace('| dealing-with-contention | redis |', '| dealing-with-contention, redis |  |'));
+    return all;
+  };
+  const block = (practice: Practice, attempt_id: string, point: string, extra: object = {}) => practice.finishRound({ topic: blockTopic, attempt: { attempt_id,
+    criteria: criteria('sd-blocks'), completed_on: '2026-11-14', points: [{ id: point, result: 'mastered', evidence: 'e' }], ...extra } });
+  const design = async (env: { store: PracticeStore; practice: Practice }, folder: string, extra: object = {}) => {
+    const key = root + progressPath(folder);
+    if (!env.store.files.has(key)) env.store.files.set(key, '---\n' + stringify({ topic: designRequest.title, tags: ['system-design/wip'] }) + '---\n## Assessment\n');
+    return env.practice.finishRound(finishRoundSchema.parse({ topic: designRequest, progress_path: progressPath(folder), attempt: { attempt_id: folder, completed_on: '2026-11-14',
+      criteria: criteria('system-design'), problem: 'ticketmaster', concept_observations: [observe(folder + '-lock', 'dealing-with-contention', 'mastered'), observe(folder + '-cache', 'redis', 'partial')], ...extra } }));
+  };
+  const tables = (result: object) => {
+    const { coverage } = z.object({ coverage: z.object({ status: z.literal('ready'), tables: z.array(z.object({ kind: z.string(), title: z.string(), covered: z.number(), total: z.number(),
+      rows: z.array(z.object({ name: z.string(), examined: z.number(), last_result: z.string().nullable(), last_examined: z.string().nullable(), this_round: z.boolean() })) })) }) }).parse(result);
+    return coverage.tables.map(table => [`${table.kind} ${table.title} ${table.covered}/${table.total}`,
+      ...table.rows.map(row => `${row.this_round ? '*' : ''}${row.name} ${row.examined} ${row.last_result} ${row.last_examined}`)]);
+  };
+
+  it('lists every point of a block without its description: this round, earlier, never', async () => {
+    const { practice } = env();
+    await block(practice, 'one', 'occ', { completed_on: '2026-11-13' });
+    const result = await block(practice, 'two', 'pessimistic-lock');
+    expect(tables(result)).toEqual([['points Dealing with Contention 2/4', '*pessimistic lock 1 mastered 2026-11-14', 'occ 1 mastered 2026-11-13',
+      'conditional write 0 null null', 'high contention 0 null null']]);
+    expect(JSON.stringify(result)).not.toContain('version column');
+  });
+
+  it('returns the same coverage for a pass that archives the item, by either save and on retry', async () => {
+    const { store, practice } = env();
+    await block(practice, 'one', 'occ', { completed_on: '2026-11-13' });
+    store.files.set(blockKey, store.files.get(blockKey)!.replace(/^stage: \d+$/mu, 'stage: 5'));
+    const archived = await block(practice, 'two', 'occ');
+    expect(archived).toMatchObject({ status: 'archived', next_review: null });
+    const expected = [['points Dealing with Contention 1/4', '*occ 2 mastered 2026-11-14', 'conditional write 0 null null', 'pessimistic lock 0 null null', 'high contention 0 null null']];
+    expect(tables(archived)).toEqual(expected);
+    expect(tables(await block(practice, 'two', 'occ'))).toEqual(expected);
+    expect(tables(await practice.record({ id: blockId, revision: 'any', attempt_id: 'two', criteria: criteria('sd-blocks'), completed_on: '2026-11-14',
+      points: [{ id: 'occ', result: 'mastered', evidence: 'e' }] }))).toEqual(expected);
+    await expect(practice.review(blockId)).rejects.toThrow('review_archived');
+  });
+
+  it('lists the deep dives and core blocks of one problem and counts a retry once', async () => {
+    const all = env();
+    // An SD Blocks review of a core block does not count for the problem.
+    await block(all.practice, 'sdb', 'occ', { completed_on: '2026-11-10' });
+    await design(all, 'one', { completed_on: '2026-11-12', deep_dives: [dive('beta', 'weak')] });
+    const second = { criteria: criteria('system-design', ['core_blocks_partial']), deep_dives: [dive('gamma', 'mastered'), dive('beta', 'partial')],
+      concept_observations: [observe('a', 'redis', 'mastered'), observe('b', 'redis', 'weak'), observe('c', 'dealing-with-contention', 'uncovered'), observe('d', 'dealing-with-contention', 'weak', false)] };
+    const expected = [['deep_dives Deep dives 2/3', '*Beta? 2 partial 2026-11-14', '*Gamma? 1 mastered 2026-11-14', 'Alpha? 0 null null'],
+      ['core_blocks Core blocks 2/2', '*Redis 2 weak 2026-11-14', 'Dealing with Contention 1 mastered 2026-11-12']];
+    expect(tables(await design(all, 'two', second))).toEqual(expected);
+    expect(tables(await design(all, 'two', second))).toEqual(expected);
+    // A retry of an earlier round marks that round's rows, with counts as of now.
+    expect(tables(await design(all, 'one', { completed_on: '2026-11-12', deep_dives: [dive('beta', 'weak')] }))[0]).toEqual(
+      ['deep_dives Deep dives 2/3', '*Beta? 2 partial 2026-11-14', 'Gamma? 1 mastered 2026-11-14', 'Alpha? 0 null null']);
+    // Neither the tables nor an unasked name reach a saved note.
+    const saved = [...all.store.files].filter(([key]) => key !== breakdown).map(([, text]) => text).join('\n');
+    expect(saved).not.toMatch(/alpha|this_round/iu);
+  });
+
+  it('names a core block no round has assessed, and one a standalone review cannot assess', async () => {
+    const { store, practice } = env();
+    await practice.add(designRequest);
+    const recorded = await practice.record({ id: designRequest.id, revision: store.tag(designKey), attempt_id: 'standalone', criteria: criteria('system-design'),
+      completed_on: '2026-11-14', problem: 'ticketmaster', deep_dives: [dive('beta', 'partial')] });
+    expect(recorded).toMatchObject({ recorded: true });
+    expect(tables(recorded)).toEqual([['deep_dives Deep dives 1/3', '*Beta? 1 partial 2026-11-14', 'Alpha? 0 null null', 'Gamma? 0 null null'],
+      ['core_blocks Core blocks 0/2', 'Dealing with Contention 0 null null', 'Redis 0 null null']]);
+  });
+
+  it('counts nothing for a legacy round, and keeps later rounds aligned with their attempts', async () => {
+    const all = env();
+    await all.practice.add(designRequest);
+    all.store.files.set(designKey, all.store.files.get(designKey)!.replace('review_count: 0', 'review_count: 1').replace('last_review: null', 'last_review: 2026-11-01')
+      .replace('next_review: null', 'next_review: 2026-11-14') + '\n### 2026-11-01 \u00b7 Round 1\n\n**independent** \u00b7 Next review 2026-11-14\n\n#### Deep Dives\n\n- mastered `alpha`: Old text.\n');
+    expect(tables(await design(all, 'after-legacy', { deep_dives: [dive('beta', 'mastered')] }))).toEqual([
+      ['deep_dives Deep dives 1/3', '*Beta? 1 mastered 2026-11-14', 'Alpha? 0 null null', 'Gamma? 0 null null'],
+      ['core_blocks Core blocks 2/2', '*Dealing with Contention 1 mastered 2026-11-14', '*Redis 1 partial 2026-11-14']]);
+  });
+
+  it('keeps a retry to the problem the round was recorded for', async () => {
+    const all = env();
+    all.store.files.set(sd + 'Question Breakdowns/Other.md', '# Other\n## Deep Dives\n### 1) Secret?\n');
+    all.store.files.set(blockMapPath, all.store.files.get(blockMapPath)! + '| other | [[Question Breakdowns/Other]] | redis | |\n');
+    const first = tables(await design(all, 'one', { deep_dives: [dive('beta', 'weak')] }));
+    expect(tables(await design(all, 'one', { problem: 'other' }))).toEqual(first);
+    const recorded = await all.practice.record({ id: designRequest.id, revision: 'any', attempt_id: 'one', criteria: criteria('system-design'), completed_on: '2026-11-14', problem: 'other' });
+    expect(tables(recorded)).toEqual(first);
+    // A round recorded without a problem, or before it was stored, names none on a retry either.
+    await design(all, 'no-problem', { problem: undefined });
+    expect(await design(all, 'no-problem', { problem: 'other' })).toMatchObject({ coverage: { status: 'unavailable', reason: 'problem_not_named' } });
+  });
+
+  it('reports why there is no coverage without a problem, and adds no field for Algorithm', async () => {
+    const all = env();
+    expect(await design(all, 'no-row', { problem: undefined })).toMatchObject({ verified: true, coverage: { status: 'unavailable', reason: 'problem_not_named' } });
+    expect(await all.practice.finishRound({ topic: request, attempt: { attempt_id: 'algo', criteria: criteria('algorithm'), completed_on: '2026-11-14' } })).not.toHaveProperty('coverage');
+  });
+
+  it('keeps the save when a read for the coverage fails or never answers', async () => {
+    const all = env();
+    await design(all, 'one', { completed_on: '2026-11-12' });
+    // Only the coverage reads the note of an earlier session once the new round is recorded.
+    const read = all.store.read.bind(all.store);
+    const recorded = (id: string) => all.store.files.get(designKey)!.includes(`- ${id}\n`) && all.store.files.get(root + progressPath(id))!.includes('system-design/done');
+    let id = 'failing', failure = (): Promise<never> => Promise.reject(new NoteError('note_unavailable'));
+    all.store.read = (key, ...rest) => key === root + progressPath('one') && recorded(id) ? failure() : read(key, ...rest);
+    expect(await design(all, id)).toMatchObject({ verified: true, review_count: 2, coverage: { status: 'unavailable', reason: 'note_unavailable' } });
+    id = 'slow'; failure = () => new Promise<never>(() => {});
+    const started = Date.now();
+    expect(await design(all, id)).toMatchObject({ verified: true, review_count: 3, coverage: { status: 'unavailable', reason: 'timeout' } });
+    expect(Date.now() - started).toBeLessThan(3000);
+    all.store.read = read;
+    expect(tables(await design(all, id))[1]).toContain('*Redis 3 partial 2026-11-14');
+  });
+
+  it('keeps the save when the request deadline passes while the coverage is read', async () => {
+    const { store, index } = env(), deadline = new AbortController();
+    const practice = new Practice(store, index, settings(), deadline.signal, { now, writer: store });
+    await practice.add(blockTopic);
+    const read = store.read.bind(store);
+    store.read = (key, ...rest) => {
+      if (key === blockKey && store.files.get(blockKey)!.includes('#### Points')) deadline.abort();
+      return read(key, ...rest);
+    };
+    expect(await practice.record({ id: blockId, revision: store.tag(blockKey), attempt_id: 'late', criteria: criteria('sd-blocks'), completed_on: '2026-11-14',
+      points: [{ id: 'occ', result: 'mastered', evidence: 'e' }] })).toMatchObject({ recorded: true, coverage: { status: 'unavailable', reason: 'timeout' } });
+  });
+
+  it('keeps core blocks out of every read before the save', async () => {
+    const all = env();
+    await design(all, 'one');
+    for (const read of [all.practice.review(designRequest.id), all.practice.review(designRequest.id, true), all.practice.outline({ id: designRequest.id, problem: 'ticketmaster' })]) {
+      expect(await read).not.toHaveProperty('coverage');
+    }
+  });
+});
