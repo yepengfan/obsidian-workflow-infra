@@ -339,8 +339,8 @@ one click saves everything. The card is the default, and the text flow is the fa
   nothing is recorded. Coverage appears only after the save, never in the preview.
 - **Dispute a check.** A round with [fixed checks](#fixed-checks) lists every check of its points.
   The button asks the chat to judge one of them again. The new preview keeps the attempt and its
-  date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check
-  or the date differs. Without `appeal`, every check that differs from the previous preview is marked.
+  date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check,
+  its evidence or the date differs. Without `appeal`, every check that differs from the previous preview is marked.
 - **After the save** the stored preview keeps a receipt without its content. A preview that is
   never saved stays there, as the runtime role cannot delete.
 
@@ -585,7 +585,7 @@ every point. `src/block-checks.ts` owns the format.
   checks once per attempt under `Learning/Practice/.canvas-reviews/rounds/`, so a later
   edit of the file cannot reach a round in progress. It returns `locked` and nothing about the
   checks, not even whether there are any. Other points for the same attempt are refused with
-  `round_points_locked`. The lock holds no answer and stays, as the runtime role cannot delete.
+  `round_points_locked`; opened again without points, the attempt keeps its lock and canvas. The lock holds no answer and stays, as the runtime role cannot delete.
 - **Judge.** `practice_block_checks` returns the checks only when a reviewed canvas of the
   attempt is staged (`answer_not_submitted`), or the client says that the canvas could not be
   stored. Each check then gets `{id, result: yes | no, evidence}`. Missing, unknown and
@@ -598,7 +598,8 @@ every point. `src/block-checks.ts` owns the format.
   `practice_finish_round` and `practice_record_review` share this path.
 - **Record.** The history entry keeps its format. A checked point's evidence there is only a
   count, such as `2 of 3 fixed checks met`. Check texts and evidence appear in the closing
-  message and card, and never in a note, a log or a result before judging.
+  message and card, and never in a note, a log or a result before judging. A round that is
+  already recorded cannot be previewed with other results (`attempt_already_recorded`).
 
 The lock and the staged canvas are guards, not proof. The server cannot tell whether a
 staged canvas is the final answer, whether a judgment is true, or whether a client read the

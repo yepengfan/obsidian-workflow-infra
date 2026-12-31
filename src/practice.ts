@@ -331,7 +331,16 @@ export class Practice {
     const { scored } = await this.checkRound(input, progress);
     const existing = await this.existingItem(topic.id);
     if (!existing) await this.modules[topic.domain]?.add?.(topic.id);
-    return { ...await this.items.expected(topic, { ...attempt, criteria: scored.criteria }), scored };
+    const round = await this.items.expected(topic, { ...attempt, criteria: scored.criteria });
+    if (round.recorded && scored.scoring?.targets.length) await this.checkRecorded(topic, attempt.attempt_id, round.passed, scored);
+    return { ...round, scored };
+  }
+  /** A recorded round that its module scored cannot be shown with other results than the saved ones. */
+  private async checkRecorded({ id, domain }: z.infer<typeof addReviewSchema>, attemptId: string, passed: boolean, scored: ScoredAttempt) {
+    const { history, current } = await this.savedRounds(id, attemptId), entry = history[current];
+    if (entry?.passed !== passed || !this.modules[domain]?.records?.(entry, scored)) {
+      throw new PracticeError('attempt_already_recorded', undefined, 'The round is already recorded with other results, so its judgment cannot change any more. Send it as it was saved.');
+    }
   }
 
   /** What recording the attempt now would give, from the item alone. */

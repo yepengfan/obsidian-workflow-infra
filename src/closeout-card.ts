@@ -152,13 +152,14 @@ export function markChanges(card: CloseoutCard, prior: CloseoutCard | undefined,
       return { ...row, mark: `Was ${old.result.replace('_', ' ')}` };
     }
     return { ...row, checks: row.checks.map(check => {
-      const last = old.checks!.find(item => item.id === check.id), changed = last !== undefined && last.met !== check.met;
+      const last = old.checks!.find(item => item.id === check.id), changed = last !== undefined && last.met !== check.met, reworded = last !== undefined && last.evidence !== check.evidence;
       if (check === disputed) return { ...check, mark: `Judged again: ${changed ? 'was' : 'still'} ${word(last!.met)}` };
-      if (changed) { others.push(`${row.id}/${check.id}`); return { ...check, mark: `Changed: was ${word(last.met)}` }; }
-      return last && last.evidence !== check.evidence ? { ...check, mark: 'New evidence text' } : check;
+      if (!changed && !reworded) return check;
+      others.push(`${row.id}/${check.id}`);
+      return { ...check, mark: changed ? `Changed: was ${word(last.met)}` : 'New evidence text' };
     }) };
   });
-  if (appeal && others.length) throw refuse('appeal_mismatch', `Only ${appeal.point}/${appeal.check} may change in an appeal. Send the earlier judgment for ${others.join(', ')}.`);
+  if (appeal && others.length) throw refuse('appeal_mismatch', `Only ${appeal.point}/${appeal.check} may change in an appeal. Send the earlier judgment and evidence for ${others.join(', ')}.`);
   return { ...card, results };
 }
 

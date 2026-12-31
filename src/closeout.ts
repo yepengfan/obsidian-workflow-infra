@@ -208,7 +208,6 @@ export class Closeout {
     if (!round.recorded) return round;
     // The card repeats what was recorded, not what this call says.
     const result = await this.rounds.roundResult(topic.id, attempt.attempt_id);
-    if (result && round.scored.scoring?.targets.length && result.passed !== round.passed) throw refuse('attempt_already_recorded', 'The round is already recorded with another result, so its checks cannot change any more. Send them as they were saved.');
     return { ...round, passed: result?.passed ?? round.passed };
   }
 

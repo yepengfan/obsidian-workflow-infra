@@ -3,7 +3,7 @@ import type { Block, BlockMap } from './block-map.js';
 import { checkAnswerSchema } from './check-scoring.js';
 import { textCanvas } from './design-canvas.js';
 import { PracticeError } from './errors.js';
-import { coverageTable, type ExaminedAnswer, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
+import { coverageTable, type ExaminedAnswer, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, recordedAnswers, renderExamined } from './examined-results.js';
 import { practiceDomains } from './practice-domains.js';
 import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import type { HistoryEntry } from './srs/history.js';
@@ -52,6 +52,15 @@ export function checkPointsAnswered(criteria: readonly { id: string; met: boolea
 
 /** The history section that records the examined points; `pointRotation` reads it back. */
 export const renderPoints = (points: readonly BlockPointResult[]) => renderExamined(HEADING, points);
+
+/** Whether a recorded round holds these points: the same results and, for `counted` ones, the same number of checks met. */
+export function recordsPoints(entry: HistoryEntry, points: readonly BlockPointResult[], counted: ReadonlySet<string>) {
+  const saved = new Map(recordedAnswers(HEADING, entry).map(answer => [answer.id, answer]));
+  return saved.size === points.length && points.every(({ id, result, evidence }) => {
+    const answer = saved.get(id);
+    return answer?.result === result && (!counted.has(id) || answer.evidence === evidence);
+  });
+}
 
 export interface PointRotation {
   id: string; text: string;

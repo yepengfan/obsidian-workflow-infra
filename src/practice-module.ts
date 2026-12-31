@@ -29,6 +29,8 @@ export interface PracticeModule {
    * returns. `declared` reads the module's pass criteria. A module without this hook takes no `points`.
    */
   score?(itemId: string, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>): Promise<ScoredAttempt>;
+  /** Whether a recorded round holds the results `score` works out now, so that nothing else is shown as recorded. */
+  records?(entry: HistoryEntry, scored: ScoredAttempt): boolean;
   /**
    * Checks a new attempt's module fields, such as SD Blocks `points` or the
    * System Design `problem` and `deep_dives`, before any write. Returns a history section

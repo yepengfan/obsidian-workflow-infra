@@ -3,14 +3,14 @@ import { loadBlockChecks } from './block-checks.js';
 import type { BlockMap } from './block-map.js';
 import { lockNotice, lockPoints, scoreRound } from './check-scoring.js';
 import { BLOCK_MAP, practiceDomains } from './practice-domains.js';
-import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, SubmittedAttempt } from './practice-module.js';
+import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { REVIEW_ITEMS_PREFIX } from './practice-schema.js';
 import type { RoundLocks } from './round-locks.js';
 import { type blockChecksSchema, blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage,
-  pointRotation, renderPoints, reviewCanvasPath } from './sd-blocks.js';
+  pointRotation, recordsPoints, renderPoints, reviewCanvasPath } from './sd-blocks.js';
 import { PracticeError } from './errors.js';
 import type { PassCriterion } from './srs/criteria.js';
-import { parseHistory } from './srs/history.js';
+import { type HistoryEntry, parseHistory } from './srs/history.js';
 
 const ROOT = practiceDomains['sd-blocks'].root;
 
@@ -54,6 +54,10 @@ export class SdBlocksModule implements PracticeModule {
     return scoreRound(await this.locks.store.load(itemId, attempt.attempt_id), attempt, declared);
   }
 
+  records(entry: HistoryEntry, { points, scoring }: ScoredAttempt) {
+    return recordsPoints(entry, points ?? [], new Set(scoring?.targets.flatMap(target => target.checks ? [target.id] : [])));
+  }
+
   async attempt(itemId: string, attempt: ModuleAttempt) {
     if (attempt.problem !== undefined || attempt.deep_dives !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
     checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
@@ -80,7 +84,11 @@ export class SdBlocksModule implements PracticeModule {
    */
   async template(input: z.infer<typeof blockTemplateSchema>) {
     const block = itemBlock(await this.blockMap(), blockItemId(input.block)), today = this.ports.today();
-    if (!input.points) return blockReviewCanvas(block, input, today);
+    if (!input.points) {
+      // An attempt that is already locked is scored by its lock, so it keeps that canvas too.
+      const lock = this.locks.canLock ? await this.locks.store.load(blockItemId(block.id), input.attempt_id) : undefined;
+      return lock ? { ...blockReviewCanvas(block, input, lock.day), locked: true } : blockReviewCanvas(block, input, today);
+    }
     if (input.points.some(id => !block.points.some(point => point.id === id))) throw new PracticeError('block_points_mismatch');
     if (!this.locks.canLock) return { ...blockReviewCanvas(block, input, today), locked: false };
     const lock = await this.lock(blockItemId(block.id), block.id, input.attempt_id, input.points, today);

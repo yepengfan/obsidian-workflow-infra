@@ -84,6 +84,13 @@ describe('opening a round', () => {
     expect(JSON.stringify(points)).toContain('Wording'); expect(JSON.stringify(points)).not.toContain('Changed');
   });
 
+  it('opens a locked attempt again without points at the canvas the lock belongs to', async () => {
+    const env = setup(); await env.open(two); env.time.now += 24 * 60 * 60 * 1000;
+    expect(await env.open()).toMatchObject({ locked: true, canvas: { path: reviewCanvas } });
+    await env.stage();
+    expect(await env.practice().blockChecks({ block: 'parcel-lockers', attempt_id: 'round-1', canvas_unavailable: false })).toMatchObject({ locked: true });
+  });
+
   it('writes nothing without points, and locks nothing while writes are disabled', async () => {
     const env = setup(); expect(await env.open()).not.toHaveProperty('locked'); expect(env.store.writes).toEqual([]);
     const off = setup(checksFile, false); expect(await off.open(two)).toMatchObject({ locked: false }); expect(off.store.writes).toEqual([]);
@@ -185,6 +192,23 @@ describe('a round scored by fixed checks', () => {
     await env.finish(input); expect(env.store.text(itemPath(blockItem))).toBe(text);
     expect((await env.preview(input)).card).toMatchObject({ heading: 'pass', buttons: { dispute: false } });
     await expect(env.preview(round([a, judged(two[1]!, none)]))).rejects.toMatchObject({ code: 'attempt_already_recorded' });
+  });
+});
+
+describe('a recorded round', () => {
+  const [first, second, open] = three as [string, string, string];
+  const saved = async () => { const env = setup(); await env.open(three); await env.finish(round([judged(first, some), judged(second, all), own(open, 'mastered')])); return env; };
+  it.each([
+    ['a check now makes a point better', [judged(first, all), judged(second, all), own(open, 'mastered')]],
+    ['another point is the partial one', [judged(first, all), judged(second, some), own(open, 'mastered')]],
+    ['a point without checks changes', [judged(first, all), judged(second, all), own(open, 'partial')]],
+  ])('is not shown with other results although it still passes: %s', async (_, points) => {
+    const env = await saved();
+    await expect(env.preview(round(points))).rejects.toMatchObject({ code: 'attempt_already_recorded' });
+  });
+  it('is shown again with the same results in any order', async () => {
+    const env = await saved();
+    expect((await env.preview(round([own(open, 'mastered'), judged(second, all), judged(first, some)]))).card).toMatchObject({ heading: 'pass' });
   });
 });
 
@@ -290,6 +314,7 @@ describe('an appeal', () => {
   });
   it.each<[string, CloseoutInput, RegExp]>([
     ['another check changes too', again([judged(two[0]!, all), fixed]), /reserve-a-locker\/c2/u],
+    ['another check keeps its answer but gets other evidence', again([{ ...judged(two[0]!, some), checks: judged(two[0]!, some).checks.map(check => ({ ...check, evidence: check.id === 'c1' ? 'Other words' : check.evidence })) }, fixed]), /reserve-a-locker\/c1/u],
     ['the date moves', again([judged(two[0]!, some), fixed], {}, { completed_on: '2026-11-13' }), new RegExp(today, 'u')],
     ['it names no shown check', again([judged(two[0]!, some), fixed], { appeal: { point: two[1]!, check: 'c5' } }), /did not show/u],
   ])('is refused when %s', async (_name, input, message) => {
