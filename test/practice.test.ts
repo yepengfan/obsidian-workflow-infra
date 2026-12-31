@@ -1633,6 +1633,18 @@ describe('SD Blocks', () => {
     await expect(practice.finishRound({ topic, attempt: blockAttempt({ attempt_id: 'block-3', placement: true }) })).rejects.toThrow('placement_requires_first_attempt');
   });
 
+  it('examines the points mastered fewest times first', async () => {
+    const { practice } = setup();
+    const round = (attempt_id: string, results: Record<string, 'mastered' | 'partial' | 'weak'>) => practice.finishRound({ topic, attempt: blockAttempt({ attempt_id,
+      criteria: criteria('sd-blocks', Object.values(results).every(result => result === 'mastered') ? [] : ['points_answered']),
+      points: Object.entries(results).map(([point, result]) => ({ id: point, result, evidence: 'e' })) }) });
+    await round('one', { occ: 'mastered', 'high-contention': 'weak' });
+    await round('two', { occ: 'mastered', 'high-contention': 'partial' });
+    await round('three', { 'high-contention': 'mastered', 'pessimistic-lock': 'mastered', 'conditional-write': 'mastered' });
+    // Same round and count fall back to the map's order; `occ` is mastered twice, so it waits although it was examined longest ago.
+    expect(await rotation(practice)).toEqual([['conditional-write', 1, 'mastered'], ['pessimistic-lock', 1, 'mastered'], ['high-contention', 3, 'mastered'], ['occ', 2, 'mastered']]);
+  });
+
   it('orders same-day reviews by their recorded order', async () => {
     const { practice } = setup();
     const weak = (point: string) => ({ id: point, result: 'weak' as const, evidence: 'e' });
@@ -2064,6 +2076,14 @@ describe('the deep dives of a System Design problem', () => {
     // A changed title counts as never asked.
     store.files.set(note, breakdown.replace('Alpha?', 'Alpha and more?'));
     expect((await order(practice))[0]).toBe('alpha-and-more 0 null');
+  });
+
+  it('asks the deep dives mastered fewest times first', async () => {
+    const { practice } = env();
+    await finish(practice, 'one', { deep_dives: [dive('alpha', 'mastered'), dive('beta', 'weak')] });
+    await finish(practice, 'two', { deep_dives: [dive('alpha', 'mastered'), dive('beta', 'partial'), dive('gamma', 'mastered')] });
+    await finish(practice, 'three', { deep_dives: [dive('beta', 'mastered'), dive('delta', 'mastered'), dive('epsilon', 'mastered')] });
+    expect(await order(practice)).toEqual(['gamma 1 mastered', 'beta 3 mastered', 'delta 1 mastered', 'epsilon 1 mastered', 'alpha 2 mastered']);
   });
 
   it('returns none for a problem without a row or deep dives, and omits the field without a problem', async () => {

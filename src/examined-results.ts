@@ -60,15 +60,15 @@ export interface ExaminedRound { readonly date: string; readonly answers: readon
 export const examinedRounds = (heading: string, history: readonly HistoryEntry[]): ExaminedRound[] =>
   history.map(entry => ({ date: entry.date, answers: entryAnswers(heading, entry) }));
 
-/** Counts each target over the rounds, in the targets' given order; `lastEntry` is its latest round, or -1. */
+/** Counts each target over the rounds, in the targets' given order; `mastered` counts only its mastered rounds, `lastEntry` is its latest round, or -1. */
 function tally<Target extends { readonly id: string }>(targets: readonly Target[], rounds: readonly ExaminedRound[]) {
-  const rows = targets.map((target, order) => ({ target, order, count: 0, last_result: null as ExaminedResult | null, last_date: null as string | null, lastEntry: -1 }));
+  const rows = targets.map((target, order) => ({ target, order, count: 0, mastered: 0, last_result: null as ExaminedResult | null, last_date: null as string | null, lastEntry: -1 }));
   const byId = new Map(rows.map(row => [row.target.id, row]));
   rounds.forEach(({ date, answers }, index) => {
     for (const { id, result } of answers) {
       const row = byId.get(id);
       // A target that no longer exists keeps its history but is no longer examined.
-      if (row) Object.assign(row, { count: row.count + 1, last_result: result, last_date: date, lastEntry: index });
+      if (row) Object.assign(row, { count: row.count + 1, mastered: row.mastered + Number(result === 'mastered'), last_result: result, last_date: date, lastEntry: index });
     }
   });
   return rows;
@@ -77,12 +77,18 @@ function tally<Target extends { readonly id: string }>(targets: readonly Target[
 /**
  * The targets in the order the next round should examine them: never examined
  * first, then those last answered weak, then partial, then mastered; within
- * each, the least recently examined first, then their given order. Recency
- * follows the history's entry order, so two rounds on one day keep their order.
+ * each, the least recently examined first, then their given order. Those last
+ * answered mastered go by the fewest mastered rounds before recency; weak and
+ * partial rounds do not count, so a target once missed is not pushed back.
+ * Recency follows the history's entry order, so two rounds on one day keep
+ * their order.
  */
 export function examinedRotation<Target extends { readonly id: string }>(heading: string, targets: readonly Target[], history: readonly HistoryEntry[]): Examined<Target>[] {
   const rank = (result: ExaminedResult | null) => result === null ? -1 : RESULTS.length - 1 - RESULTS.indexOf(result);
-  return tally(targets, examinedRounds(heading, history)).sort((a, b) => rank(a.last_result) - rank(b.last_result) || a.lastEntry - b.lastEntry || a.order - b.order)
+  return tally(targets, examinedRounds(heading, history))
+    .sort((a, b) => rank(a.last_result) - rank(b.last_result)
+      || (a.last_result === 'mastered' ? a.mastered - b.mastered : 0)
+      || a.lastEntry - b.lastEntry || a.order - b.order)
     .map(({ target, count, last_result, last_date }) => ({ target, count, last_result, last_date }));
 }
 

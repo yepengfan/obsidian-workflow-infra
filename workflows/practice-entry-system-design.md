@@ -104,7 +104,9 @@ sysd-solve **Step 6** owns which deep dives a round asks and how. Through MCP:
 - Call `practice_design_outline` with `problem`, the Blocks.md id from the pre-problem
   check, next to the review item `id`, or `concept_ids` before the item exists. The item
   id often differs from the problem id; never derive one from the other. `deep_dives`
-  comes back in asking order: ask at most the first three.
+  comes back in asking order: never asked, last answered weak, partial, then mastered
+  with the fewest times mastered first. Ask at most the first three and do not reorder
+  them by `asked`, which counts every round.
 - Core blocks stay mandatory. Ask one the round's deep dives do not cover separately in
   Step 5 or 6. SD Blocks reviews the deep dives of the Design Pattern articles.
 - Before the attempt ends never tell the learner which deep dives are planned or not
