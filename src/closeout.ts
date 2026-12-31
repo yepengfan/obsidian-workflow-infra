@@ -91,7 +91,12 @@ export class Closeout {
     if (!stored || blocked) return blocked ? this.withResult(blocked, stored?.draft) : this.gone('replaced');
     const { draft } = stored, { state } = draft, { input, expected, card } = draft.content!;
     // The card offers the verdict exactly when one is needed; a recorded attempt needs none.
-    if (card.buttons.not_accepted && !state.accepted) {
+    const asked = card.buttons.not_accepted && !state.accepted;
+    const recorded = asked && (await this.rounds.expectedRound(input.topic, input.attempt!)).recorded;
+    if (recorded) {
+      // Saved in chat after the preview: the verdict is settled, only the other files are missing.
+      if (verdict === 'not_accepted') throw refuse('attempt_already_recorded', 'The round was recorded in chat, so it cannot be rejected here.');
+    } else if (asked) {
       if (verdict === 'not_accepted') {
         await this.update(stored, current => { current.closed = true; });
         return this.gone('closed');

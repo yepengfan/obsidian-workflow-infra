@@ -276,6 +276,16 @@ describe('closeout rules', () => {
     expect(env.store.text(card)).toContain('Longest Tram Ride'); expect(env.store.text(itemPath('longest-tram-ride'))).toBe(record);
   });
 
+  it('cannot be rejected once it was recorded in chat, and then saves the rest without a verdict', async () => {
+    const env = setup(), input = algorithmRound(env.store, 'awaiting'), { preview_id } = await env.preview(input);
+    await env.service().practice.finishRound({ topic: input.topic, attempt: input.attempt! });
+    const record = env.store.text(itemPath('longest-tram-ride'));
+    await expect(env.commit(preview_id, 'not_accepted')).rejects.toMatchObject({ code: 'attempt_already_recorded' });
+    expect(await env.status(preview_id)).toMatchObject({ state: 'ready', recorded: true });
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.store.text(itemPath('longest-tram-ride'))).toBe(record);
+  });
+
   it('closes a preview the judge did not accept, so an old card cannot save it', async () => {
     const env = setup(), { preview_id } = await env.preview(algorithmRound(env.store, 'awaiting'));
     expect(await env.commit(preview_id, 'not_accepted')).toMatchObject({ state: 'closed' });

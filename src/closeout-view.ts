@@ -10,7 +10,7 @@ const ICONS = {
   spin:['M8 1.8A6.2 6.2 0 1 1 1.8 8'], todo:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8'], book:['M2.5 3h4L8 4.2 9.5 3h4v9.5h-4L8 13.7l-1.5-1.2h-4z','M8 4.2v9.5'],
 };
 const RESULTS = { mastered:['ok','t-good','Mastered'], partial:['part','t-warn','Partial'], weak:['no','t-bad','Weak'], not_assessed:['none','t-idle','Not assessed'] };
-const HEADINGS = { pass:['good','ok','PASS'], fail:['bad','no','FAIL'], learned:['info','book','LEARNED'], not_graded:['idle','none','NOT GRADED'], pending:['warn','wait','PASS once Accepted'] };
+const HEADINGS = { pass:['good','ok','PASS'], fail:['bad','no','FAIL'], learned:['info','book','LEARNED'], not_graded:['idle','none','NOT GRADED'], pending:['warn','wait','PASS once Accepted'], recorded:['info','ok','RECORDED'] };
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 /** Text always goes in as text, so nothing from a note or the chat can become markup. */
@@ -125,10 +125,14 @@ async function startCloseout(App) {
     const { card:view } = data, result = status.result, saved = status.state === 'saved';
     let kind = view.heading;
     if (saved && kind === 'pending') kind = result && !result.passed ? 'fail' : 'pass';
+    // Recorded in chat while this card still waited for the verdict: only the record knows the result.
+    const settled = kind === 'pending' && status.recorded;
+    if (settled) kind = 'recorded';
     const [tone, name, word] = HEADINGS[kind], { state } = view.schedule;
     const next = saved && result ? result.next_review : view.schedule.next_review;
     let line;
     if (['closed', 'replaced', 'expired', 'outdated'].includes(status.state) && !status.recorded) line = 'Not recorded from this card';
+    else if (settled) line = 'The result and next review date are in the review record';
     else if (state === 'archived') line = 'Archived, not scheduled';
     else if (state === 'unchanged') line = next ? 'Next review unchanged: ' + day(next) : 'Next review unchanged: none is scheduled';
     else if (saved && result ? result.status === 'archived' : state === 'archives') line = saved ? 'Archived: every review is passed' : 'This pass archives it: every review is passed';
@@ -146,7 +150,7 @@ async function startCloseout(App) {
   function verdict(result) { const [name, tone, word] = RESULTS[result]; return el('span', null, icon(name, tone), word); }
   function criteria() {
     const { card:view } = data;
-    const waiting = view.heading === 'pending' && status.state !== 'saved';
+    const waiting = view.heading === 'pending' && status.state !== 'saved' && !status.recorded;
     return [(view.criteria.length > 0 || waiting) && el('ul', { class:'crit', 'aria-label':'Pass criteria' }, view.criteria.map(({ text, met }) =>
       el('li', null, met !== null && icon(met ? 'ok' : 'no', met ? 't-good' : 't-bad'), el('span', null, met !== null && el('span', { class:'hidden' }, met ? 'Met: ' : 'Not met: '), inline(text, open)))),
     waiting && el('li', null, icon('wait', 't-warn'), el('span', null, status.state === 'closed' ? 'Not accepted by the judge' : 'Accepted by the judge: not reported yet')))];
@@ -253,6 +257,7 @@ async function startCloseout(App) {
     for (let turn = 0; turn <= data.card.files.length; turn++) {
       try { status = await call('practice_closeout_commit', { preview_id:id(), ...(answer ? { verdict:answer } : {}) }); } catch (error) {
         const code = /^[a-z_]+$/.test(error.message) ? error.message : 'connection';
+        if (code === 'attempt_already_recorded') { status = { ...status, recorded:true }; break; }
         status = { ...status, failed:{ key:data.card.files.find(file => !status.saved.includes(file.key))?.key, code, retry:true } };
       }
       if (status.failed || status.state !== 'partial') break;
@@ -267,7 +272,9 @@ async function startCloseout(App) {
   async function refresh() { try { status = await call('practice_closeout_status', { preview_id:id() }); checked = Date.now(); } catch { /* The last known state stays; every save is checked again. */ } }
 
   function actions() {
-    const buttons = { ...data.card.buttons, reflection:data.card.buttons.reflection && !status.recorded }, list = [], off = busy || checking;
+    const offered = data.card.buttons, unrecorded = !status.recorded, list = [], off = busy || checking;
+    // What a recorded round no longer needs: a verdict, and a reflection its record cannot take any more.
+    const buttons = { ...offered, reflection:offered.reflection && unrecorded, not_accepted:offered.not_accepted && unrecorded, save:offered.not_accepted && !unrecorded ? 'Save' : offered.save };
     const add = (...input) => list.push(button(...input));
     if (dismissed || status.state === 'replaced') return list;
     if (busy) add('main', 'Saving ' + Math.min(status.saved.length + 1, data.card.files.length) + ' of ' + data.card.files.length, undefined, { kind:'main', off:true });
