@@ -114,4 +114,4 @@ After the choice, call `practice` with that domain. If it has due reviews, compl
 them first, then offer the new practice by name and wait. If it has none, start the new
 problem, using the mapped workflow's topic-input step if no new topic was supplied.
 
-Show each topic with its stage and next_review date. Every review is an independent attempt judged against the domain's `pass_criteria`.
+In the text overview, in a requested full list and when starting a review, show each topic with its stage and next_review date. Every review is an independent attempt judged against the domain's `pass_criteria`.
