@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { parseFrontmatter } from './frontmatter.js';
 import { PracticeWorkflow } from './practice-workflow.js';
-import { ReviewItems, serializeNote as serialize } from './srs/review-items.js';
+import { ReviewItems, serializeNote as serialize, type RoundOutcome } from './srs/review-items.js';
 import { criterionResultSchema, judge } from './srs/criteria.js';
 import { calendarDay } from './srs/schedule.js';
 import type { Settings } from './config.js';
@@ -24,6 +24,7 @@ import { practiceModules } from './practice-modules.js';
 import type { SdBlocksModule } from './sd-blocks-module.js';
 import { parseHistory } from './srs/history.js';
 import type { SystemDesignModule } from './system-design-module.js';
+import { mapLimited } from './parallel.js';
 
 export { PracticeError } from './errors.js';
 export { domainSchema, validatePracticeWritePath } from './practice-domains.js';
@@ -53,6 +54,8 @@ export const designPreflightSchema = z.strictObject({ problem: slugSchema.option
 const STANDALONE_SESSION = 'standalone';
 /** How long a confirmed save may wait for its coverage, within the request's own deadline. */
 const COVERAGE_BUDGET_MS = 1500;
+
+const drawingDigest = (drawing: object) => createHash('sha256').update(JSON.stringify(drawing)).digest('hex');
 
 export class Practice {
   private readonly notes: PracticeNotes;
@@ -123,6 +126,12 @@ export class Practice {
       throw error;
     }
   }
+
+  /** The pass criteria the domain's module declares. */
+  async passCriteria(domain: PracticeDomain) { return (await this.workflows.config(domain)).policy!.pass_criteria; }
+
+  /** When the item is due next, or null when it is not scheduled or does not exist. */
+  async nextReview(id: string) { return (await this.existingItem(id))?.item.next_review ?? null; }
 
   async workflow(domain?: PracticeDomain) {
     const workflow = await this.workflows.workflow(domain);
@@ -224,11 +233,21 @@ export class Practice {
    * Records an attempt whose module fields were already checked, with their history section. `session` names
    * where it was finished from; a standalone review records `STANDALONE_SESSION`, so every new attempt has one.
    */
-  private recordChecked(input: z.infer<typeof recordReviewSchema>, details: string | undefined, session: string) {
+  private recordChecked(input: z.infer<typeof recordReviewSchema>, details: string | undefined, session: string, expected?: RoundOutcome) {
     const { id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, problem } = input;
-    return this.items.record({ id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, details, session, subject: problem });
+    return this.items.record({ id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, details, session, subject: problem, expected });
   }
-  async finishRound({ topic, attempt, progress_path }: z.infer<typeof finishRoundSchema>) {
+  async finishRound(input: z.infer<typeof finishRoundSchema>) {
+    const recorded = await this.recordRound(input);
+    const extra = await this.completeRound(input);
+    return { ...recorded, attempt_id: input.attempt.attempt_id, verified: true, ...extra, ...await this.coverage(input.topic.domain, input.topic.id, input.attempt.attempt_id) };
+  }
+
+  /**
+   * Checks a round as `recordRound` does, without writing anything. `progress` is the session note's text to
+   * check against when an approved edit of it is still unsaved.
+   */
+  private async checkRound({ topic, attempt, progress_path }: z.infer<typeof finishRoundSchema>, progress?: string) {
     if (topic.domain !== 'system-design' && attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
     if (attempt.completed_on > this.today()) throw new PracticeError('review_date_is_in_future');
     if (topic.domain === 'system-design' && !progress_path) throw new PracticeError('session_progress_required');
@@ -257,7 +276,7 @@ export class Practice {
       if (topic.domain !== 'system-design' || validatePracticeWritePath(progress_path) !== topic.domain ||
         !progress_path.startsWith(practiceDomains['system-design'].root + 'Solutions/') || !progress_path.endsWith('/progress.md')) throw new NoteError('invalid_path');
       const note = await this.read(progress_path);
-      const { metadata, body } = parsePracticeNote(note.text);
+      const { metadata, body } = parsePracticeNote(progress ?? note.text);
       const tags = Array.isArray(metadata.tags) ? metadata.tags : [metadata.tags];
       if (metadata.review_item_id == null &&
         (typeof metadata.topic !== 'string' || metadata.topic.trim().toLowerCase() !== topic.title.trim().toLowerCase())) {
@@ -277,7 +296,32 @@ export class Practice {
       evidence = mergeAttemptObservations(body, attempt.concept_observations ?? [], attempt.attempt_id, attempt.completed_on).attempt;
       session = { note, metadata, body, tags };
     }
-    let details = recorded ? undefined : await check(concept_ids);
+    return { concept_ids, recorded, session, check, details: recorded ? undefined : await check(concept_ids) };
+  }
+
+  /**
+   * Checks a round and works out what recording it now would give, without writing anything. A recorded
+   * attempt returns `recorded` with the result it was given then.
+   */
+  async previewRound(input: z.infer<typeof finishRoundSchema>, progress?: string) {
+    const { topic, attempt } = input;
+    await this.checkRound(input, progress);
+    const existing = await this.existingItem(topic.id);
+    if (!existing) await this.modules[topic.domain]?.add?.(topic.id);
+    return this.expectedRound(topic, attempt);
+  }
+
+  /** What recording the attempt now would give, from the item alone. */
+  async expectedRound(topic: z.infer<typeof addReviewSchema>, attempt: z.infer<typeof finishRoundSchema>['attempt']) {
+    return this.items.expected(topic, attempt);
+  }
+
+  /** The first part of finishing a round: registers its item and records the attempt, once. `expected` refuses a different outcome. */
+  async recordRound(input: z.infer<typeof finishRoundSchema>, expected?: RoundOutcome) {
+    const { topic, attempt, progress_path } = input;
+    const checked = await this.checkRound(input);
+    const { concept_ids, recorded, session, check } = checked;
+    let details = checked.details;
     // Claim an unconfirmed session before registering anything: the conditional write is the session's lock,
     // so of two finishes racing on it only one registers an item. A claim without confirmed_registration
     // still accepts a corrected retry of the same round.
@@ -302,7 +346,7 @@ export class Practice {
       await this.notes.put(progress_path, serialize({ ...claimed.metadata, confirmed_registration: { topic, attempt } }, unconfirmed.body), claimed.revision);
     }
     if (!current.item.attempt_ids.includes(attempt.attempt_id)) {
-      await this.recordChecked({ ...attempt, id: topic.id, revision: current.revision }, details, progress_path ?? STANDALONE_SESSION);
+      await this.recordChecked({ ...attempt, id: topic.id, revision: current.revision }, details, progress_path ?? STANDALONE_SESSION, expected);
     }
     const verified = await this.items.note(topic.id);
     // Of calls racing on one attempt id, the item's conditional write records exactly one with its session; the
@@ -312,6 +356,14 @@ export class Practice {
     if (progress_path && owner !== progress_path && !(owner === undefined && recorded)) throw new PracticeError('attempt_already_recorded');
     if (!verified.item.attempt_ids.includes(attempt.attempt_id) ||
       (verified.item.status === 'active' && !verified.item.next_review)) throw new PracticeError('registration_verification_failed');
+    return summarySchema.parse(verified.item);
+  }
+
+  /**
+   * The second part, after `recordRound` succeeded: stores the round's evidence in the profile, closes its
+   * session and runs its module's finish hook. Every write is safe to repeat.
+   */
+  async completeRound({ topic, attempt, progress_path }: z.infer<typeof finishRoundSchema>): Promise<Record<string, unknown>> {
     if (topic.domain === 'system-design' && progress_path) {
       await this.persistDesignProfile(progress_path, attempt.attempt_id, attempt.completed_on, attempt.concept_observations ?? []);
     }
@@ -331,8 +383,18 @@ export class Practice {
       } else if (!tags.includes('system-design/done')) throw new PracticeError('session_round_mismatch');
     }
     const finish = this.modules[topic.domain];
-    const extra = finish?.finish ? await finish.finish(topic.id, { ...attempt, concept_observations: stored }) : {};
-    return { ...summarySchema.parse(verified.item), attempt_id: attempt.attempt_id, verified: true, ...extra, ...await this.coverage(topic.domain, topic.id, attempt.attempt_id) };
+    return finish?.finish ? finish.finish(topic.id, { ...attempt, concept_observations: stored }) : {};
+  }
+
+  /** A recorded attempt's result as its item holds it now, with its coverage; null when it is not recorded. */
+  async roundResult(id: string, attemptId: string) {
+    const note = await this.existingItem(id);
+    if (!note?.item.attempt_ids.includes(attemptId)) return null;
+    const { history, current } = await this.savedRounds(id, attemptId);
+    const entry = history[current];
+    if (!entry) throw new PracticeError('invalid_practice_history');
+    return { ...summarySchema.parse(note.item), attempt_id: attemptId, passed: entry.passed, round: entry.round, completed_on: entry.date,
+      ...await this.coverage(domainSchema.parse(note.item.domain), id, attemptId) };
   }
 
   private async persistDesignProfile(progressPath: string, attemptId: string, date: string, observations: z.infer<typeof conceptObservationSchema>[]) {
@@ -346,32 +408,39 @@ export class Practice {
     await this.rebuildDesignProfile();
   }
 
+  /** Every saved session's observations, in session path order. */
   private async assessmentObservations(session?: { progressPath: string; completedOn: string }) {
     const root = this.settings.prefix + practiceDomains['system-design'].root + 'Solutions/';
     const observations: StoredObservation[] = [];
     let cursor: string | undefined;
     do {
       const page = await this.store.list(root, 100, cursor, this.signal);
-      for (const folder of [...page.folders].sort()) {
-        if (!folder.startsWith(root) || !/^[^/]+\/$/u.test(folder.slice(root.length))) throw new NoteError('invalid_path');
-        let next: string | undefined;
-        do {
-          const children = await this.store.list(folder, 100, next, this.signal);
-          if (children.notes.some(note => note.key === folder + 'progress.md')) {
-            const progressPath = (folder + 'progress.md').slice(this.settings.prefix.length);
-            const note = await this.read(progressPath);
-            const parsed = parsePracticeNote(note.text);
-            const completed = dateSchema.safeParse(progressPath === session?.progressPath ? session.completedOn : parsed.metadata.round_completed_on);
-            const tags = Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : [parsed.metadata.tags];
-            observations.push(...parseObservations(parsed.body, completed.success ? completed.data : undefined, {
-              deferUndated: parsed.metadata.round_completed_on == null && tags.includes('system-design/wip'),
-            }));
-          }
-          next = children.next;
-        } while (next);
-      }
+      const folders = [...page.folders].sort();
+      if (folders.some(folder => !folder.startsWith(root) || !/^[^/]+\/$/u.test(folder.slice(root.length)))) throw new NoteError('invalid_path');
+      // One at a time, a few dozen sessions would outlast the request deadline.
+      observations.push(...(await mapLimited(folders, this.settings.limits.parallelReads, folder => this.sessionObservations(folder, session))).flat());
       cursor = page.next;
     } while (cursor);
+    return observations;
+  }
+
+  private async sessionObservations(folder: string, session?: { progressPath: string; completedOn: string }) {
+    const observations: StoredObservation[] = [];
+    let next: string | undefined;
+    do {
+      const children = await this.store.list(folder, 100, next, this.signal);
+      if (children.notes.some(note => note.key === folder + 'progress.md')) {
+        const progressPath = (folder + 'progress.md').slice(this.settings.prefix.length);
+        const note = await this.read(progressPath);
+        const parsed = parsePracticeNote(note.text);
+        const completed = dateSchema.safeParse(progressPath === session?.progressPath ? session.completedOn : parsed.metadata.round_completed_on);
+        const tags = Array.isArray(parsed.metadata.tags) ? parsed.metadata.tags : [parsed.metadata.tags];
+        observations.push(...parseObservations(parsed.body, completed.success ? completed.data : undefined, {
+          deferUndated: parsed.metadata.round_completed_on == null && tags.includes('system-design/wip'),
+        }));
+      }
+      next = children.next;
+    } while (next);
     return observations;
   }
 
@@ -473,6 +542,25 @@ export class Practice {
     return { path, snapshot };
   }
 
+  /**
+   * Identifies a staged drawing and compares its destination, without writing: `ready` to be saved over
+   * `revision`, already `saved` with this drawing, or `changed` since that revision.
+   */
+  async checkCanvas(path: string, snapshot: string, revision: string | null) {
+    await this.checkCanvasPath(path);
+    const staged = await this.read(this.reviewPath(path));
+    if (staged.revision !== snapshot) throw new PracticeError('canvas_review_superseded');
+    const digest = drawingDigest(this.reviewedScene(staged.text));
+    let current: Awaited<ReturnType<typeof this.designCanvas>> | undefined;
+    try { current = await this.designCanvas(path); } catch (error) {
+      if (!(error instanceof NoteError) || error.code !== 'note_unavailable') throw error;
+    }
+    const state = current && drawingDigest(current.drawing) === digest ? 'saved' as const : (current?.revision ?? null) === revision ? 'ready' as const : 'changed' as const;
+    return { digest, state };
+  }
+  /** Whether the saved canvas holds the drawing `checkCanvas` identified. */
+  async canvasHolds(path: string, digest: string) { return drawingDigest((await this.designCanvas(path)).drawing) === digest; }
+
   async saveCanvas(path: string, input: { snapshot?: string; scene?: Record<string, unknown> }, revision: string | null) {
     await this.checkCanvasPath(path);
     const { snapshot, scene: supplied } = input;
@@ -511,13 +599,18 @@ export class Practice {
     if (prior?.done && (!next.done || prior.round !== next.round || prior.topic !== next.topic)) throw new PracticeError('session_already_closed');
   }
 
-  async createNote(path: string, content: string) {
+  /** Checks a new note as `createNote` does, without writing it. */
+  async checkCreate(path: string, content: string) {
     await this.workflows.config(validatePracticeWritePath(path));
     this.checkSessionCompletion(path, undefined, content);
+  }
+  async createNote(path: string, content: string) {
+    await this.checkCreate(path, content);
     await this.notes.put(path, content);
     return { path, created: true };
   }
-  async updateNote(path: string, revision: string, edits: { old: string; replacement: string }[]) {
+  /** Checks an update as `updateNote` does and returns the text it would write. */
+  async planUpdate(path: string, revision: string, edits: { old: string; replacement: string }[]) {
     await this.workflows.config(validatePracticeWritePath(path));
     const note = await this.read(path);
     if (note.revision !== revision) throw new PracticeError('revision_conflict');
@@ -528,7 +621,10 @@ export class Practice {
       result = result.slice(0, start) + edit.replacement + result.slice(start + edit.old.length);
     }
     this.checkSessionCompletion(path, note.text, result);
-    await this.notes.put(path, result, revision);
+    return result;
+  }
+  async updateNote(path: string, revision: string, edits: { old: string; replacement: string }[]) {
+    await this.notes.put(path, await this.planUpdate(path, revision, edits), revision);
     return { path, updated: true };
   }
 }

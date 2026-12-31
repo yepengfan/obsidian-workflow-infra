@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { PracticeError } from '../errors.js';
@@ -51,7 +52,12 @@ export interface RecordedAttempt {
   session?: string;
   /** An opaque key for what the attempt was about, stored in the same write, so a retry cannot change it. */
   subject?: string;
+  /** The outcome the learner confirmed; recording a different one is refused with `round_outcome_changed`. */
+  expected?: RoundOutcome;
 }
+
+/** What recording an attempt changes, as far as a learner sees it. */
+export interface RoundOutcome { passed: boolean; status: string; stage: number; next_review: string | null; round: number }
 
 /** How one module's items are scheduled and judged. */
 export interface ReviewPolicy {
@@ -160,17 +166,45 @@ export class ReviewItems<Domain extends string> {
     return { ...summarySchema.parse(metadata), concept_ids: metadata.concept_ids, created: true };
   }
 
+  /** The outcome of an attempt from the item's current state, checked as `record` checks it. */
+  private outcome(item: Pick<ReviewSummary, 'stage' | 'last_review' | 'review_count'>, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'criteria' | 'placement'>) {
+    if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
+    if (input.placement && policy.placementStage === undefined) throw new PracticeError('placement_not_supported');
+    const { passed, unmet } = judge(policy.criteria, input.criteria);
+    const change = nextSchedule(item, passed, input.completed_on, policy.schedule, input.placement ? policy.placementStage : undefined);
+    const outcome: RoundOutcome = { passed, status: change.status, stage: change.stage, next_review: change.next_review, round: change.review_count };
+    return { unmet, change, outcome };
+  }
+
+  /**
+   * What recording the attempt now would give, without writing anything. `recorded` is true for an attempt
+   * the item already holds and `archived` for a new attempt at an archived item, which cannot be recorded.
+   */
+  async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement'>) {
+    const policy = await this.deps.policy(topic.domain);
+    const { passed } = judge(policy.criteria, input.criteria);
+    let item: Awaited<ReturnType<typeof this.note>>['item'] | undefined;
+    try { item = (await this.note(topic.id)).item; } catch (error) {
+      if (!(error instanceof NoteError) || error.code !== 'note_unavailable') throw error;
+    }
+    if (item && (item.domain !== topic.domain || item.title !== topic.title.trim())) throw new PracticeError('review_id_conflict');
+    const existing = item !== undefined, next_review = item?.next_review ?? null;
+    if (item?.attempt_ids.includes(input.attempt_id)) return { existing, next_review, passed, recorded: true as const, archived: false as const };
+    if (item && item.status !== 'active') return { existing, next_review, passed, recorded: false as const, archived: true as const };
+    return { existing, next_review, passed, recorded: false as const, archived: false as const,
+      outcome: this.outcome(item ?? { stage: 0, last_review: null, review_count: 0 }, policy, input).outcome };
+  }
+
   /** Records one attempt exactly once, judges it and appends it to the practice history. */
   async record(input: RecordedAttempt) {
     const note = await this.note(input.id);
-    const { schedule, criteria, placementStage } = await this.deps.policy(note.item.domain as Domain);
+    const policy = await this.deps.policy(note.item.domain as Domain), { criteria } = policy;
     if (note.item.attempt_ids.includes(input.attempt_id)) return { ...summarySchema.parse(note.item), recorded: false };
     if (note.item.status !== 'active') throw new PracticeError('review_archived');
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.revision !== note.revision) throw new PracticeError('revision_conflict');
-    if (input.placement && placementStage === undefined) throw new PracticeError('placement_not_supported');
-    const { passed, unmet } = judge(criteria, input.criteria);
-    const change = nextSchedule(note.item, passed, input.completed_on, schedule, input.placement ? placementStage : undefined);
+    const { unmet, change, outcome } = this.outcome(note.item, policy, input), { passed } = outcome;
+    if (input.expected && !isDeepStrictEqual(outcome, input.expected)) throw new PracticeError('round_outcome_changed');
     // last_result replaces the legacy last_outcome.
     const metadata: Record<string, unknown> = { ...note.metadata, ...change, last_result: passed ? 'passed' : 'failed',
       unmet_criteria: unmet, attempt_ids: [...note.item.attempt_ids, input.attempt_id],
