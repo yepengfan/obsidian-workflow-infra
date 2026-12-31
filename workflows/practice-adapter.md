@@ -7,14 +7,14 @@ intent, the current review/handoff phase and any pending new-practice topic
 across calls to practice. A handoff availability check does not restart entry.
 
 **Closing message** in `Learning/Practice/Review/AGENTS.md` owns how an attempt ends:
-the one message, its replies, what is saved and what is reported afterwards. **What the
-learner must read** in the same file owns what has to be a turn's final reply. These MCP
-texts only add what the tools need.
+the one message, its card or text flow, what is saved and what is reported afterwards.
+**Closeout card** and **What the learner must read** in the same file own the card and what
+has to be a turn's final reply. These MCP texts only add what the tools need.
 
 Use `practice_instruction` for listed workflow definitions and `read_note` /
 `list_notes` for private S3 notes. The canonical definitions already call the
 practice tools by name. Always supply the domain to queue and add calls.
-Include the selected session's progress_path when finishing a System Design round. At practice entry offer Finish registration for pending_finalizations, separately from resuming open rounds. Check the saved item and progress for prior registration, reuse the original attempt ID and completion date, and retry any saved confirmed_registration before asking for input again. If its save was never confirmed, send its closing message again.
+Include the selected session's progress_path when finishing a System Design round. At practice entry offer Finish registration for pending_finalizations, separately from resuming open rounds. Check the saved item and progress for prior registration, reuse the original attempt ID and completion date, and retry any saved confirmed_registration before asking for input again. If its save was never confirmed, show its closing message again.
 Each `practice_reviews` call returns one domain's complete queue, already
 ordered; there are no pages or cursors. A newly added review can take a few
 seconds to appear.
@@ -25,7 +25,8 @@ session's native choice tool with the actual choices and wait for the selection.
 substitute a Markdown A/B/C list for an available choice tool or describe plain text as
 clickable. When the learner must first read a result, feedback, a preview or other text,
 make that text the final reply, ask for a short text reply and call no tool after it.
-Saving, retrying a save and continuing after a save report always take a text reply. The
+End a round as **Closing message** says, by default with the closeout card. In the text flow,
+saving, retrying a save and continuing after a save report take a text reply. The
 closing message defines its own replies; elsewhere choose labels and layout to fit the conversation. If options exceed the client's limit, offer a short relevant set
 and a native way to see the rest. If native selection is unavailable, accept a short
 text reply to one concise question; do not invent action links or build a widget. Keep genuinely open-ended
@@ -42,19 +43,19 @@ choice tool when there is one, or as a short text reply.
 Use neutral prompts until the independent submission ends. In a primer this starts at the
 drawing check; before it, explain and demonstrate each point in full. A primer stopped
 before its drawing check is not an ended round: send no closing message and offer no save.
-Keep learner reflections verbatim. Offer a reflection only through the closing message's
-`reflection` reply or a neutral System Design coverage checkpoint. Without one,
-omit `reflection` from the attempt; never invent a takeaway or save "skip" as learner text.
+Keep learner reflections verbatim. Offer a reflection only through the closing message, as
+its `reflection` reply or the card's button, or a neutral System Design coverage checkpoint.
+Without one, omit `reflection` from the attempt; never invent a takeaway or save "skip" as learner text.
 
 Apart from step autosave, every write call needs the learner's explicit confirmation; a
-submission is not consent.
+submission is not consent. `practice_closeout_preview` writes no note and needs none.
 
-- **Closeout.** The closing message is the preview, and one save reply confirms
-  every write named in **To save**: the review record, the canvas, and each
+- **Closeout.** The closing message is the preview, and one save reply, or one click on the
+  card's save button, confirms every write named in **To save**: the review record, the canvas, and each
   `practice_create_note` and `practice_update_note` call. Prepare those writes before
-  sending it, and send no other preview or confirmation for them. After a revision
-  conflict, reread the note and retry the same confirmed edit; send the updated closing
-  message only when what will be written has changed.
+  sending it, and send no other preview or confirmation for them. In the text flow, after a
+  revision conflict, reread the note and retry the same confirmed edit; send the updated
+  closing message only when what will be written has changed.
 - **Outside a closeout.** Preview and confirm each write, including initial session files,
   status transitions, retiring a checkpoint and a neutral coverage checkpoint.
   The preview is the turn's final reply, and the confirmation is a text reply.
@@ -75,7 +76,8 @@ For a problem with an online judge, local checks are not an Accepted verdict: on
 learner's report for this exact submission is.
 
 **Close the attempt** in algo-solve owns when to call `practice_confirm_verdict` and which
-heading a missing verdict gets. The call is read-only and comes before the closing message:
+heading a missing verdict gets. The call belongs to the text flow; the card takes `verdict`
+instead. It is read-only and comes before the closing message:
 
 - Pass the item ID, current attempt UUID, brief summary and, as `preview`, the full proposed
   record. Do not show that record in chat unless the learner asks; they confirm it through
@@ -89,8 +91,8 @@ heading a missing verdict gets. The call is read-only and comes before the closi
   After any change to the record, call the tool again and send the updated closing message.
 - Reuse the submitted time, verdict and reflection; do not ask for them again.
 
-Silence or an ambiguous reply is not consent. Do not build a widget or invent an action link
-for the replies. Do not claim anything is saved before the tool result verifies it.
+Silence or an ambiguous reply is not consent. Apart from the closeout card, do not build a
+widget or invent an action link for the replies. Do not claim anything is saved before the tool result verifies it.
 
 If writes are disabled, coach and draft in chat and explicitly report that nothing
 was saved. Do not claim a timer or code execution occurred unless an actual host

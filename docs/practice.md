@@ -2,9 +2,9 @@
 
 The practice integration adapts the existing `obsidian-workflow` skill for the
 ChatGPT connection. It supports Algorithm and System Design. Generic practice
-shows a combined due overview and waits for an item or domain choice; an explicit
-domain starts directly. When only one domain is conclusively enabled, it starts
-automatically. Complete the chosen domain's due reviews before new practice.
+asks which domain with due work to start; an explicit domain starts directly. When only
+one domain is conclusively enabled, or only one has due work, it starts automatically.
+Complete the chosen domain's due reviews before new practice.
 The MCP server is the only scheduler: local sessions call the same tools.
 ChatGPT guides and assesses the conversation; Lambda performs typed data
 operations. Lambda does not host an LLM, execute arbitrary code or run a local
@@ -147,7 +147,7 @@ practice write tools.
 | `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. |
 | `practice_add_review` | Create an unstarted review object without overwriting an existing one. |
 | `practice_record_review` | Append an ended attempt/reflection and calculate scheduling deterministically. |
-| `practice_confirm_verdict` | Prepare the full record of an Algorithm attempt before its closing message; read-only. |
+| `practice_confirm_verdict` | Prepare the full record of an Algorithm attempt before its closing message in the text flow; read-only. |
 | `practice_closeout_preview` | Check an ended round, store it and show its closing message as a card; see [Closeout card](#closeout-card). |
 | `practice_closeout_commit`, `practice_closeout_status` | Used by the card only: save the next file of a preview, or read what is saved. |
 | `practice_finish_round` | Close out a confirmed attempt with its criteria judgment, including System Design assessment and profile saves. |
@@ -171,7 +171,7 @@ an authorization mechanism.
 
 | State | Meaning |
 | --- | --- |
-| `overview` | At least one domain is available; build a combined overview and wait for the learner's choice. |
+| `overview` | At least one domain is available; read each queue, then let the learner choose, or start the only domain with due work. |
 | `ready` | An explicit domain passed its checks, or discovery confirmed exactly one enabled domain with all other checks conclusive. |
 | `unavailable` | No supported domain is usable. Explain the reasons and stop before queue reads. |
 
@@ -189,19 +189,21 @@ other modules need not be enabled or checked.
 
 For generic entry, ChatGPT composes existing `practice_reviews` calls with an
 explicit domain for each available module. Each call returns that domain's
-complete queue, ordered by next date and stable ID. It groups due items by domain
-and initially shows up to five neutral titles per domain plus complete counts.
-Unstarted items are reported separately; upcoming items are not due. An
+complete queue, ordered by next date and stable ID. With a native choice tool it offers
+one choice per domain with due work, showing its due count, minutes per item and first
+title. Without one it sends a text overview with complete counts, up to five neutral
+titles per domain and the unstarted items. Upcoming items are not due. An
 incomplete or failed scan is marked partial with lower-bound counts and missing
 coverage. It cannot establish zero due work or complete ordering. Retry or an
 explicit narrower-domain selection is offered; scans restart on local-date
 changes. Availability and queue completeness are separate: a complete guard
 check does not imply a complete queue scan.
 
-When due work exists, wait for an item or domain choice. An explicitly selected
-item is reviewed first after verifying its active state and persisted domain,
+When due work exists, wait for the choice. Exactly one domain with due work starts
+directly, unless a partial check, an unfinished session or a pending registration needs a
+decision first. An explicitly selected item is reviewed first after verifying its active state and persisted domain,
 then the remaining due items in that domain follow date/ID order. Other domains'
-outstanding work stays visible as a summary. Each review uses its own domain's
+outstanding work is named again after the last due review. Each review uses its own domain's
 workflow and time limit. Pause, resume, stop and direction changes take precedence.
 
 Reviews and new practice never run into each other. After the last due review of the
@@ -301,15 +303,16 @@ rejected.
 ## Closing an attempt
 
 An attempt ends with one short message. It is both the feedback and the save preview, and
-one save reply confirms every write it names, including the
+one save reply, or one click on its card, confirms every write it names, including the
 `practice_create_note` and `practice_update_note` files. **Closing message** in the
 imported `Learning/Practice/Review/AGENTS.md` owns its parts, replies and special cases.
 Two parts are specific to MCP:
 
-- For an Algorithm attempt that is otherwise ready to pass, `practice_confirm_verdict` takes
-  the full proposed record before the message. The learner sees only the message.
-- A canvas can be saved only from its snapshot receipt or its exact complete scene.
-  Otherwise the closeout saves no canvas.
+- For an Algorithm attempt that is otherwise ready to pass, the text flow gives
+  `practice_confirm_verdict` the full proposed record before the message. The learner sees
+  only the message. The card takes `verdict` instead.
+- A canvas can be saved only from its snapshot receipt or, in the text flow, its exact
+  complete scene. Otherwise the closeout saves no canvas.
 
 A reflection is optional. Without one, omit `reflection`: no reflection section is written,
 and grading and scheduling are unchanged. Supplied reflections are stored verbatim,
@@ -319,8 +322,8 @@ when it was shown before saving; otherwise it holds a short note saying so.
 ### Closeout card
 
 `practice_closeout_preview` shows the closing message as an MCP Apps card with its buttons, so
-one click saves everything. It is offered beside the text flow, which is unchanged; the
-workflow decides which one a client uses. The parts:
+one click saves everything. The card is the default, and the text flow is the fallback;
+**Closing message** decides which one a client uses. The parts:
 
 - **Preview.** The server checks the whole round with the rules of `practice_finish_round`,
   works out the result and next review date, and stores it under
@@ -349,7 +352,7 @@ existing item's due date, stage or review count. Preserve the session's original
 started date and resume its saved progress when the learner continues.
 
 Pausing or reaching the end of a day is not a failed attempt. Only an attempt
-that actually ended is judged. Use
+that actually ended is judged. The card records it, or in the text flow
 `practice_finish_round` after an ended attempt whose closing message the learner
 confirmed; it delegates scheduling to the same registration flow as
 `practice_record_review`. A paused existing review may remain due or

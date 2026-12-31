@@ -57,10 +57,11 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `⏸ NOT GRADED` closeout, even if every assessed point was mastered: do not call
   `practice_finish_round` or change the schedule.
 - The canvas is available for saving when you hold its snapshot receipt or the exact
-  complete reviewed scene. A screenshot or your own reconstruction is neither: use the
+  complete reviewed scene. The card needs the receipt; with only the scene, use the text
+  flow. A screenshot or your own reconstruction is neither: use the
   **Canvas unavailable** case, skip `practice_save_canvas`, and never pass a
   reconstruction off as the original.
-- After a save reply, save the canvas first with `practice_save_canvas` at the template's
+- In the text flow, after a save reply, save the canvas first with `practice_save_canvas` at the template's
   path, `revision: null`, using the receipt, or the scene when staging failed. Then call
   `practice_finish_round` once, with `points` and, for a placement, `placement: true`. If
   the canvas save fails, do not record the round: report it as **What is saved** in

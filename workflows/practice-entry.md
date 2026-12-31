@@ -35,6 +35,7 @@ before an independent review ends. End each attempt with the **Closing message**
 attempt ID and actual completion date across retries.
 
 When the learner replies `next` to the save report, refresh the queue and start the next due item.
+After a card save, go on as **Closeout card** in the same file describes.
 Paused attempts stay on the current item. With writes
 disabled, explain that the round is unsaved and keep its draft in chat; do not
 pretend the persisted queue advanced. Honor a request to continue without saving.
@@ -50,6 +51,6 @@ do not reuse the last reviewed problem or resume an unrelated WIP session.
 The domain workflow owns guidance and assessment. If the
 problem needs a review item, prepare it as in steps 1-2 of
 `.agents/skills/practice-review-add/SKILL.md` with `domain: {{domain}}`; the confirmed
-`practice_finish_round` registers it. Use the
+save registers it. Use the
 packaged domain templates for pattern cards and daily logs. Respect requests to
 pause, stop, or continue an existing attempt.

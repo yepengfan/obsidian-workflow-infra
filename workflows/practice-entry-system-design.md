@@ -82,12 +82,13 @@ shell/file/script steps and automatic writes in the upstream skill.
   ended round is recorded.
 - Before sending the closing message, classify the patterns and prepare each
   Pattern/Insight/Log and progress.md edit, reading existing notes with their revisions.
-  One save reply confirms the classification and every file named in **To save**;
-  then save them using practice note tools. Preserve existing
+  One save reply, or one click on the card, confirms the classification and every file named
+  in **To save**. In the text flow, then save them using practice note tools; with the card,
+  send them as `notes`. Preserve existing
   daily entries and metadata. Save Insights only when supported by actual learning
   evidence. Core Concepts, Key Technologies, Design Patterns, templates, indexes
   and guidance remain read-only. Attachments and arbitrary files are not writable.
-- For every graded and confirmed attempt, unless its item is archived, call `practice_finish_round` with the neutral topic and attempt, judging every criterion in the returned `pass_criteria` with its evidence. For System Design include the active session's progress_path. Use the original UUID and completion date, verify the returned schedule and track any outstanding artifact saves separately.
+- Judge every criterion in the returned `pass_criteria` with its evidence. Record the neutral topic and attempt with the active session's progress_path, the original UUID and the completion date. In the text flow, call `practice_finish_round` for every graded and confirmed attempt, unless its item is archived, then verify the returned schedule and track any outstanding artifact saves separately. With the card, make no such call.
   Multiple files are independent writes, not a transaction. Never invent a
   reflection, elapsed time, save result, canvas rendering or local script run.
 
@@ -149,6 +150,6 @@ Identify the topic by its stable review item ID. A first attempt at a new topic
 is practice and may be coached; a review of an existing topic is an independent
 attempt with a neutral prompt, and interviewer probes are not help. Both are
 judged the same way. Follow the saved UUID when resuming. Record an ended
-attempt once using `practice_finish_round`, judging each System Design criterion
+attempt once, with the card or `practice_finish_round`, judging each System Design criterion
 with evidence: any substantive help fails `no_substantive_help`. The server
 computes pass or fail and the next date from the global schedule rule.
