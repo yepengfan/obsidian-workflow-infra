@@ -1,6 +1,7 @@
 import type { BlockMap } from './block-map.js';
 import type { ConceptObservation } from './design-profile.js';
 import { PracticeError } from './errors.js';
+import type { ExaminedResult } from './examined-results.js';
 
 /**
  * System Design rules that read the block map: observations tagged with the
@@ -57,4 +58,16 @@ export function checkCoreConcepts(concepts: readonly string[], criteria: Criteri
 export function weakBlocks(observations: readonly Tagged[]) {
   return [...new Set(observations.flatMap(observation =>
     observation.learner && observation.block !== undefined && (observation.performance === 'partial' || observation.performance === 'weak') ? [observation.block] : []))];
+}
+
+/**
+ * How a round's learner answered each of the blocks it assessed: the weakest
+ * of a block's answers, as one weak answer already fails `core_blocks_partial`.
+ */
+export function blockResults(blocks: readonly string[], observations: readonly Tagged[]): { id: string; result: ExaminedResult }[] {
+  return blocks.flatMap(id => {
+    const answers = new Set(observations.filter(observation => observation.learner && observation.block === id).map(observation => observation.performance));
+    const result = (['weak', 'partial', 'mastered'] as const).find(performance => answers.has(performance));
+    return result ? [{ id, result }] : [];
+  });
 }

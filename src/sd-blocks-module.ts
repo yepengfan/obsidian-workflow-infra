@@ -1,9 +1,9 @@
 import type { z } from 'zod';
 import type { BlockMap } from './block-map.js';
 import { BLOCK_MAP, practiceDomains } from './practice-domains.js';
-import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts } from './practice-module.js';
+import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds } from './practice-module.js';
 import { REVIEW_ITEMS_PREFIX } from './practice-schema.js';
-import { blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointRotation,
+import { blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage, pointRotation,
   renderPoints } from './sd-blocks.js';
 import { PracticeError } from './errors.js';
 import { parseHistory } from './srs/history.js';
@@ -50,6 +50,10 @@ export class SdBlocksModule implements PracticeModule {
     checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
     checkPointsAnswered(attempt.criteria, attempt.points!);
     return renderPoints(attempt.points!);
+  }
+
+  async coverage(itemId: string, { history, current }: SavedRounds) {
+    return [pointCoverage(itemBlock(await this.blockMap(), itemId), history, current)];
   }
 
   /** `Blocks.md` and every note it links, all under System Design. */

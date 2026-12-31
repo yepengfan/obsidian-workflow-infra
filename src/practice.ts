@@ -9,7 +9,7 @@ import { calendarDay } from './srs/schedule.js';
 import type { Settings } from './config.js';
 import { NoteError } from './paths.js';
 import type { NoteStore, NoteWriter } from './note-store.js';
-import { PracticeError } from './errors.js';
+import { OperationError, PracticeError } from './errors.js';
 import { CANVAS_REVIEW_PREFIX, DESIGN_PROFILE, type PracticeDomain, domainSchema, practiceDomains, practiceNoteDomain, validatePracticeWritePath } from './practice-domains.js';
 import { deepDiveResultSchema } from './deep-dives.js';
 import { designSessionTemplate, designSessionSchema } from './design-session.js';
@@ -19,7 +19,7 @@ import { attemptIdSchema, conceptIdSchema, dateSchema, reviewSummarySchema as su
 import { parsePracticeNote, PracticeNotes } from './practice-note.js';
 import type { ReviewIndex, SessionIndex } from './review-index.js';
 import { blockPointResultSchema, blockTemplateSchema } from './sd-blocks.js';
-import type { ModuleAttempt, PracticeModule } from './practice-module.js';
+import type { ModuleAttempt, PracticeModule, SavedRounds } from './practice-module.js';
 import { practiceModules } from './practice-modules.js';
 import type { SdBlocksModule } from './sd-blocks-module.js';
 import { parseHistory } from './srs/history.js';
@@ -51,6 +51,8 @@ export const designPreflightSchema = z.strictObject({ problem: slugSchema.option
   .refine(input => (input.problem === undefined) !== (input.breakdown === undefined), 'Provide either problem or breakdown');
 /** The session key of an attempt recorded by a standalone review rather than finished from a session note. */
 const STANDALONE_SESSION = 'standalone';
+/** How long a confirmed save may wait for its coverage, within the request's own deadline. */
+const COVERAGE_BUDGET_MS = 1500;
 
 export class Practice {
   private readonly notes: PracticeNotes;
@@ -171,11 +173,51 @@ export class Practice {
   async record(input: z.infer<typeof recordReviewSchema>) {
     if (input.concept_observations?.length) throw new PracticeError('use_practice_finish_round_for_evidence');
     const current = await this.items.note(input.id);
+    const domain = domainSchema.parse(current.item.domain);
     // A retry of a recorded attempt returns it unchanged, so only a new attempt is checked.
     const details = current.item.attempt_ids.includes(input.attempt_id) ? undefined
       // A standalone review carries no evidence, so evidence-based module checks do not apply.
-      : await this.checkAttempt(domainSchema.parse(current.item.domain), input.id, { ...input, concept_ids: current.item.concept_ids, concept_observations: undefined });
-    return this.recordChecked(input, details, STANDALONE_SESSION);
+      : await this.checkAttempt(domain, input.id, { ...input, concept_ids: current.item.concept_ids, concept_observations: undefined });
+    const recorded = await this.recordChecked(input, details, STANDALONE_SESSION);
+    return { ...recorded, ...await this.coverage(domain, input.id, input) };
+  }
+  /**
+   * What the saved rounds of an item have examined, for the result of a
+   * confirmed save. The save stands even when this cannot be worked out or
+   * takes too long, so a failure is reported in the field and never thrown.
+   */
+  private async coverage(domain: PracticeDomain, id: string, attempt: { attempt_id: string; problem?: string }) {
+    const module = this.modules[domain];
+    if (!module?.coverage) return {};
+    let expire = () => {};
+    const expired = new Promise<never>((_, reject) => { expire = () => reject(new PracticeError('timeout')); });
+    const timer = setTimeout(expire, COVERAGE_BUDGET_MS);
+    this.signal.addEventListener('abort', expire, { once: true });
+    if (this.signal.aborted) expire();
+    try {
+      const tables = await Promise.race([expired, this.savedRounds(id, attempt).then(saved => module.coverage!(id, saved))]);
+      return { coverage: { status: 'ready' as const, tables } };
+    } catch (error) {
+      const reason = this.signal.aborted ? 'timeout' : error instanceof OperationError ? error.code : 'note_unavailable';
+      return { coverage: { status: 'unavailable' as const, reason } };
+    } finally {
+      clearTimeout(timer);
+      this.signal.removeEventListener('abort', expire);
+    }
+  }
+  /** The item's rounds as its note holds them now, read after the save. */
+  private async savedRounds(id: string, { attempt_id, problem }: { attempt_id: string; problem?: string }): Promise<SavedRounds> {
+    const { item, body } = await this.items.note(id);
+    const history = parseHistory(body);
+    // Learner text that imitates a whole entry must not count as a round.
+    if (history.length !== item.review_count) throw new PracticeError('invalid_practice_history');
+    // Each record appends one attempt id and one entry, so they align from the end; the oldest rounds may have no id.
+    const offset = history.length - item.attempt_ids.length;
+    const attempts = history.map((_, index) => {
+      const attempt = item.attempt_ids[index - offset], session = attempt === undefined ? undefined : item.attempt_sessions[attempt];
+      return { attempt_id: attempt, session: session === STANDALONE_SESSION ? undefined : session };
+    });
+    return { history, attempts, current: attempts.findIndex(attempt => attempt.attempt_id === attempt_id), problem };
   }
   /**
    * Records an attempt whose module fields were already checked, with their history section. `session` names
@@ -289,7 +331,7 @@ export class Practice {
     }
     const finish = this.modules[topic.domain];
     const extra = finish?.finish ? await finish.finish(topic.id, { ...attempt, concept_observations: stored }) : {};
-    return { ...summarySchema.parse(verified.item), attempt_id: attempt.attempt_id, verified: true, ...extra };
+    return { ...summarySchema.parse(verified.item), attempt_id: attempt.attempt_id, verified: true, ...extra, ...await this.coverage(topic.domain, topic.id, attempt) };
   }
 
   private async persistDesignProfile(progressPath: string, attemptId: string, date: string, observations: z.infer<typeof conceptObservationSchema>[]) {

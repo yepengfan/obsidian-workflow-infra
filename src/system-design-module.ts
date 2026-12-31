@@ -1,11 +1,13 @@
 import type { BlockMap, Problem } from './block-map.js';
-import { checkDeepDives, deepDiveRotation, parseDeepDives, renderDeepDives } from './deep-dives.js';
-import { checkCoreBlocks, checkCoreConcepts, checkObservationBlocks, weakBlocks } from './design-blocks.js';
+import { checkDeepDives, deepDiveCoverage, deepDiveRotation, parseDeepDives, renderDeepDives } from './deep-dives.js';
+import { blockResults, checkCoreBlocks, checkCoreConcepts, checkObservationBlocks, weakBlocks } from './design-blocks.js';
 import { blockGap, type BlockReview, findProblem, parseRoadmap, roadmapProgress } from './design-preflight.js';
+import { parseObservations } from './design-profile.js';
 import { OperationError, PracticeError } from './errors.js';
+import { coverageTable } from './examined-results.js';
 import { NoteError, validPath } from './paths.js';
 import { practiceDomains } from './practice-domains.js';
-import type { ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals } from './practice-module.js';
+import type { ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals, SavedRounds } from './practice-module.js';
 import { parsePracticeNote } from './practice-note.js';
 import { blockItemId } from './sd-blocks.js';
 import { parseHistory } from './srs/history.js';
@@ -171,5 +173,28 @@ export class SystemDesignModule implements PracticeModule {
       }
     }
     return { block_signals };
+  }
+
+  /**
+   * The problem's deep dives, counted from the item's history, and its core
+   * blocks, counted from the block-tagged observations in the session note of
+   * each round. A round without a session, or older than the tags, has none.
+   */
+  async coverage(_itemId: string, { history, attempts, current, problem }: SavedRounds) {
+    if (problem === undefined) throw new PracticeError('problem_not_named');
+    const map = await this.blockMap();
+    const row = findProblem(map, { problem });
+    if (!row) throw new PracticeError('unknown_problem');
+    const sessions = [...new Set(attempts.flatMap(({ session }) => session ?? []))];
+    const [dives, ...bodies] = await Promise.all([this.problemDeepDives(row),
+      ...sessions.map(async session => parsePracticeNote((await this.ports.read(session)).text).body)]);
+    const assessments = new Map(sessions.map((session, index) => [session, bodies[index]!]));
+    const rounds = history.map(({ date }, index) => {
+      const { attempt_id, session } = attempts[index]!;
+      const observations = session === undefined ? [] : parseObservations(assessments.get(session)!, date).filter(item => item.attempt_id === attempt_id);
+      return { date, answers: blockResults(row.core, observations) };
+    });
+    const core = row.core.map(id => ({ id, name: map.blocks.find(block => block.id === id)!.title }));
+    return [deepDiveCoverage(dives, history, current), coverageTable('core_blocks', 'Core blocks', core, rounds, current)];
   }
 }

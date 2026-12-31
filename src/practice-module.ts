@@ -1,8 +1,10 @@
 import type { DeepDiveResult } from './deep-dives.js';
 import type { ConceptObservation } from './design-profile.js';
+import type { CoverageTable } from './examined-results.js';
 import type { CriterionResult } from './srs/criteria.js';
 import type { PracticeDomain } from './practice-domains.js';
 import type { BlockPointResult } from './sd-blocks.js';
+import type { HistoryEntry } from './srs/history.js';
 import type { PullForwardResult } from './srs/review-items.js';
 
 /**
@@ -35,6 +37,11 @@ export interface PracticeModule {
    * for the result.
    */
   finish?(itemId: string, attempt: ModuleAttempt & { completed_on: string }): Promise<Record<string, unknown>>;
+  /**
+   * Every target the item's saved rounds can examine, with its counts, for the
+   * result of a successful save only: it names targets no round has examined.
+   */
+  coverage?(itemId: string, saved: SavedRounds): Promise<CoverageTable[]>;
   /** Notes outside the module's own root that it may read while their own domain is unavailable. */
   reads?(): Promise<ReadonlySet<string>>;
   /** Whether a canvas path under the module's root is one of its drawings. */
@@ -43,6 +50,17 @@ export interface PracticeModule {
 
 /** A review item's schedule state. */
 export interface ItemState { id: string; status: string; stage: number; next_review: string | null }
+
+/** An item's recorded rounds, oldest first, as its note holds them after a save. */
+export interface SavedRounds {
+  readonly history: readonly HistoryEntry[];
+  /** For each round, its attempt and the session note it was finished from, when the item names them. */
+  readonly attempts: readonly { readonly attempt_id?: string; readonly session?: string }[];
+  /** The index of the round this save recorded, or already had. */
+  readonly current: number;
+  /** The problem of the block map the saved attempt named. */
+  readonly problem?: string;
+}
 
 /** The attempt fields a module hook judges. */
 export interface ModuleAttempt {

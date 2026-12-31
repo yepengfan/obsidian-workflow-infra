@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import { PracticeError } from './errors.js';
-import { examinedResultSchema, examinedRotation, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
+import { coverageTable, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
 import { slugSchema } from './practice-schema.js';
 import type { HistoryEntry } from './srs/history.js';
 
@@ -90,3 +90,7 @@ export function deepDiveRotation(dives: readonly DeepDive[], history: readonly H
   return examinedRotation(HEADING, dives, history).map(({ target, count, last_result, last_date }) =>
     ({ id: target.id, title: target.title, asked: count, last_result, last_asked: last_date }));
 }
+
+/** Every deep dive of the problem after the round at index `current`; see `coverageTable`. */
+export const deepDiveCoverage = (dives: readonly DeepDive[], history: readonly HistoryEntry[], current: number) =>
+  coverageTable('deep_dives', 'Deep dives', dives.map(dive => ({ id: dive.id, name: dive.title })), examinedRounds(HEADING, history), current);
