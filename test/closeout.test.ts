@@ -265,6 +265,15 @@ describe('closeout rules', () => {
     expect(body).toContain('Best solution shown after saving'); expect(body).toContain('The learner reported Accepted when saving.'); expect(body).not.toContain('return best');
   });
 
+  it('needs no verdict for the missing files of an attempt that is already recorded', async () => {
+    const env = setup(), input = algorithmRound(env.store, 'awaiting');
+    await env.service().practice.finishRound({ topic: input.topic, attempt: input.attempt! });
+    const record = env.store.text(itemPath('longest-tram-ride')), result = await env.preview(input);
+    expect(result.card).toMatchObject({ heading: 'pass', buttons: { save: 'Save', not_accepted: false } });
+    expect(await env.saveAll(result.preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.store.text(card)).toContain('Longest Tram Ride'); expect(env.store.text(itemPath('longest-tram-ride'))).toBe(record);
+  });
+
   it('closes a preview the judge did not accept, so an old card cannot save it', async () => {
     const env = setup(), { preview_id } = await env.preview(algorithmRound(env.store, 'awaiting'));
     expect(await env.commit(preview_id, 'not_accepted')).toMatchObject({ state: 'closed' });

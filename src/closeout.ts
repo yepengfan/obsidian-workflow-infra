@@ -89,8 +89,9 @@ export class Closeout {
     let stored = await this.drafts.byId(preview_id);
     const blocked = this.blocked(stored?.draft);
     if (!stored || blocked) return blocked ? this.withResult(blocked, stored?.draft) : this.gone('replaced');
-    const { draft } = stored, { state } = draft, { input, expected } = draft.content!;
-    if (input.verdict === 'awaiting' && !state.accepted) {
+    const { draft } = stored, { state } = draft, { input, expected, card } = draft.content!;
+    // The card offers the verdict exactly when one is needed; a recorded attempt needs none.
+    if (card.buttons.not_accepted && !state.accepted) {
       if (verdict === 'not_accepted') {
         await this.update(stored, current => { current.closed = true; });
         return this.gone('closed');
