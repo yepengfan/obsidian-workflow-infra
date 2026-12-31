@@ -9,10 +9,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
 - Read a block's article with `practice_read_note`, or with `read_note` chunks
   when it exceeds the practice note limit. `Blocks.md`, the articles, pattern
   cards and breakdowns are read-only.
-- `practice_review` on an SD Blocks item returns `block.points` already ordered
-  for rotation: never examined, last answered weak, partial, then mastered with
-  the fewest times mastered first. Take the scenario's points from the top and do
-  not reorder them by `examined`, which counts every round. Never show the
+- `practice_review` on an SD Blocks item returns `block.points` already in the
+  **Asking order** of `Learning/Practice/Review/AGENTS.md`. Take the scenario's
+  points from the top and do not reorder them by `examined`, which counts every
+  round, not only mastered ones. Never show the
   learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer, including animations with play, pause,
   replay and a design switch, are allowed and expected; the “build a widget” ban does
