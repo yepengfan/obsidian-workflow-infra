@@ -18,7 +18,7 @@ These rules replace local file steps in the upstream SD Blocks skill.
   replay and a design switch, are allowed and expected; the “build a widget” ban does
   not cover them. Never show them in a placement, review or drawing check. The best
   solution in a closing message is Markdown text; draw it as a visual only if the learner
-  asks afterwards.
+  asks in a later turn.
 - When a primer or other feedback leads into a drawing check, finish the
   teaching or feedback in chat, ask “Ready to draw?”, and end the turn without opening
   a canvas. Wait for a later affirmative learner reply before opening it. A direct
@@ -60,9 +60,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
   complete reviewed scene. A screenshot or your own reconstruction is neither: use the
   **Canvas unavailable** case, skip `practice_save_canvas`, and never pass a
   reconstruction off as the original.
-- After a save button, save the canvas first with `practice_save_canvas` at the template's
+- After a save reply, save the canvas first with `practice_save_canvas` at the template's
   path, `revision: null`, using the receipt, or the scene when staging failed. Then call
   `practice_finish_round` once, with `points` and, for a placement, `placement: true`. If
-  the canvas save fails, retry it before recording the round. If it cannot be saved, treat
+  the canvas save fails, do not record the round: report it as **What is saved** in
+  `Learning/Practice/Review/AGENTS.md` describes. If a `retry` cannot save it either, treat
   the canvas as unavailable and send the updated closing message. Retry only the missing
   write, retaining the original attempt UUID and date.

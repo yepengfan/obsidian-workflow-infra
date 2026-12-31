@@ -7,7 +7,8 @@ intent, the current review/handoff phase and any pending new-practice topic
 across calls to practice. A handoff availability check does not restart entry.
 
 **Closing message** in `Learning/Practice/Review/AGENTS.md` owns how an attempt ends:
-the one message, its buttons, what is saved and what is reported afterwards. These MCP
+the one message, its replies, what is saved and what is reported afterwards. **What the
+learner must read** in the same file owns what has to be a turn's final reply. These MCP
 texts only add what the tools need.
 
 Use `practice_instruction` for listed workflow definitions and `read_note` /
@@ -18,14 +19,14 @@ Each `practice_reviews` call returns one domain's complete queue, already
 ordered; there are no pages or cursors. A newly added review can take a few
 seconds to appear.
 
-Whenever practice asks the learner to select among known options, check the tools
-available in this session. If a native tool can ask a multiple-choice question or
-collect a selection, invoke it with the actual choices and wait for the learner's
-selection. Do not substitute a Markdown A/B/C list for an available choice tool
-or describe plain text as clickable. This applies throughout the
-session, not just at save time: choosing a domain or problem, showing more items,
-resuming a session, retrying, continuing or stopping. The closing message defines its own
-buttons; elsewhere choose labels and layout to fit the conversation. If options exceed the client's limit, offer a short relevant set
+When the learner selects among known options, such as a domain, a problem, more items or
+a session to resume, and the question and its choices hold everything they need, use the
+session's native choice tool with the actual choices and wait for the selection. Do not
+substitute a Markdown A/B/C list for an available choice tool or describe plain text as
+clickable. When the learner must first read a result, feedback, a preview or other text,
+make that text the final reply, ask for a short text reply and call no tool after it.
+Saving, retrying a save and continuing after a save report always take a text reply. The
+closing message defines its own replies; elsewhere choose labels and layout to fit the conversation. If options exceed the client's limit, offer a short relevant set
 and a native way to see the rest. If native selection is unavailable, accept a short
 text reply to one concise question; do not invent action links or build a widget. Keep genuinely open-ended
 content, such as submitted code or the words of a reflection, free-form. A selection authorizes only the
@@ -42,20 +43,21 @@ Use neutral prompts until the independent submission ends. In a primer this star
 drawing check; before it, explain and demonstrate each point in full. A primer stopped
 before its drawing check is not an ended round: send no closing message and offer no save.
 Keep learner reflections verbatim. Offer a reflection only through the closing message's
-`Add a reflection` button or a neutral System Design coverage checkpoint. Without one,
+`reflection` reply or a neutral System Design coverage checkpoint. Without one,
 omit `reflection` from the attempt; never invent a takeaway or save "skip" as learner text.
 
 Apart from step autosave, every write call needs the learner's explicit confirmation; a
 submission is not consent.
 
-- **Closeout.** The closing message is the preview, and one click on its save button
-  confirms every write named in **To save**: the review record, the canvas, and each
+- **Closeout.** The closing message is the preview, and one save reply confirms
+  every write named in **To save**: the review record, the canvas, and each
   `practice_create_note` and `practice_update_note` call. Prepare those writes before
   sending it, and send no other preview or confirmation for them. After a revision
   conflict, reread the note and retry the same confirmed edit; send the updated closing
   message only when what will be written has changed.
 - **Outside a closeout.** Preview and confirm each write, including initial session files,
   status transitions, retiring a checkpoint and a neutral coverage checkpoint.
+  The preview is the turn's final reply, and the confirmation is a text reply.
 - **Step autosave.** System Design step-transition autosave is enabled for the active
   round's canvas and progress note unless the learner opts out. This narrow exception
   covers both checkpoint writes.
@@ -80,15 +82,15 @@ heading a missing verdict gets. The call is read-only and comes before the closi
   the closing message.
 - Set `accepted_reported` only for a learner-reported Accepted on this exact submission,
   never from local tests. When it is false, the record is conditional on Accepted, and only
-  a reply that gives both the Accepted verdict and the save, such as one click on
-  `Accepted - save`, authorizes the write. "Yes, save" alone leaves the verdict missing: ask
-  for it. That click completes the confirmation; do not call the tool again for it.
-- A save button confirms the latest `preview_id` for the current item and attempt UUID.
+  a reply that gives both the Accepted verdict and the save, such as
+  `accepted, save`, authorizes the write. "Yes, save" alone leaves the verdict missing: ask
+  for it. That reply completes the confirmation; do not call the tool again for it.
+- A save reply confirms the latest `preview_id` for the current item and attempt UUID.
   After any change to the record, call the tool again and send the updated closing message.
 - Reuse the submitted time, verdict and reflection; do not ask for them again.
 
 Silence or an ambiguous reply is not consent. Do not build a widget or invent an action link
-for the buttons. Do not claim anything is saved before the tool result verifies it.
+for the replies. Do not claim anything is saved before the tool result verifies it.
 
 If writes are disabled, coach and draft in chat and explicitly report that nothing
 was saved. Do not claim a timer or code execution occurred unless an actual host

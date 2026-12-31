@@ -299,9 +299,9 @@ rejected.
 ## Closing an attempt
 
 An attempt ends with one short message. It is both the feedback and the save preview, and
-one click on its save button confirms every write it names, including the
+one save reply confirms every write it names, including the
 `practice_create_note` and `practice_update_note` files. **Closing message** in the
-imported `Learning/Practice/Review/AGENTS.md` owns its parts, buttons and special cases.
+imported `Learning/Practice/Review/AGENTS.md` owns its parts, replies and special cases.
 Two parts are specific to MCP:
 
 - For an Algorithm attempt that is otherwise ready to pass, `practice_confirm_verdict` takes
