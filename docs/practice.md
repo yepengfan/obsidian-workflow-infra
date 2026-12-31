@@ -148,6 +148,8 @@ practice write tools.
 | `practice_add_review` | Create an unstarted review object without overwriting an existing one. |
 | `practice_record_review` | Append an ended attempt/reflection and calculate scheduling deterministically. |
 | `practice_confirm_verdict` | Prepare the full record of an Algorithm attempt before its closing message; read-only. |
+| `practice_closeout_preview` | Check an ended round, store it and show its closing message as a card; see [Closeout card](#closeout-card). |
+| `practice_closeout_commit`, `practice_closeout_status` | Used by the card only: save the next file of a preview, or read what is saved. |
 | `practice_finish_round` | Close out a confirmed attempt with its criteria judgment, including System Design assessment and profile saves. |
 | `practice_rebuild_design_profile` | Rebuild the generated index; see [System Design evidence](#system-design-evidence). |
 | `practice_stage_canvas` | Stage a reviewed drawing and return its snapshot receipt. |
@@ -313,6 +315,30 @@ A reflection is optional. Without one, omit `reflection`: no reflection section 
 and grading and scheduling are unchanged. Supplied reflections are stored verbatim,
 separate from observations and submitted work. `observations` holds the best solution only
 when it was shown before saving; otherwise it holds a short note saying so.
+
+### Closeout card
+
+`practice_closeout_preview` shows the closing message as an MCP Apps card with its buttons, so
+one click saves everything. It is offered beside the text flow, which is unchanged; the
+workflow decides which one a client uses. The parts:
+
+- **Preview.** The server checks the whole round with the rules of `practice_finish_round`,
+  works out the result and next review date, and stores it under
+  `Learning/Practice/.canvas-reviews/closeout/`. No note is written. There is one preview per
+  attempt: a newer one ends the older card. An unsaved preview can be saved for 7 days.
+- **Save.** The card calls `practice_closeout_commit` until everything is saved. Each call
+  writes one file, in the order canvas, notes, review record, session and profile, so each fits
+  the request deadline. A retry, double click or lost answer writes only what is missing, and
+  the round keeps its date. A file changed elsewhere is never overwritten: the card asks for a
+  new preview, which keeps what is already saved.
+- **Result.** If the result or next review date would differ from what the learner confirmed,
+  nothing is recorded. Coverage appears only after the save, never in the preview.
+- **After the save** the stored preview keeps a receipt without its content. A preview that is
+  never saved stays there, as the runtime role cannot delete.
+
+The commit and status tools are marked as card-only, but that is a hint to clients, not access
+control: the server authorizes and checks every call. `src/closeout.ts` owns the flow,
+`src/closeout-card.ts` the message rules and `src/closeout-view.ts` the page.
 
 ## Multi-day System Design practice
 

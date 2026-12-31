@@ -2,10 +2,14 @@ import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { writeScope } from './auth.js';
+import { CloseoutDrafts } from './closeout-drafts.js';
+import { registerCloseoutTools } from './closeout-tools.js';
+import { Closeout } from './closeout.js';
 import { readToolSecurity, writeToolSecurity, type McpSkill, type SkillContext } from './skill.js';
 import type { Settings } from './config.js';
 import { addReviewSchema, designPreflightSchema, domainSchema, finishRoundSchema, listReviewsSchema, Practice, recordReviewSchema, revisionSchema, slugSchema } from './practice.js';
 import { canvasToolMetadata, registerCanvasWidget } from './practice-canvas-widget.js';
+import { PracticeNotes } from './practice-note.js';
 import { conceptIdSchema } from './practice-schema.js';
 import { designSessionSchema } from './design-session.js';
 import { blockTemplateSchema } from './sd-blocks.js';
@@ -52,7 +56,7 @@ export function registerPracticeTools(server: McpServer, practice: Practice, set
     inputSchema: blockTemplateSchema }, input => result(() => practice.blockTemplate(input)));
   if (!settings.practice.writesEnabled) return;
   server.registerTool('practice_confirm_verdict', { ...readSecurity, outputSchema,
-    description: 'Prepare the record of an Algorithm attempt that is otherwise ready to pass, before sending its closing message. Read only. Put the full proposed record in preview; do not show it in chat unless the learner asks. The short closing message is the learner\'s preview, and one save reply confirms this record. Call again after any change to the record, then send the updated message. Set accepted_reported only for a learner-reported Accepted on this submission. If it is false, only a reply giving both the Accepted verdict and the save, such as accepted, save or a clear equivalent, authorizes the write; a bare save confirmation, another verdict or no verdict does not.',
+    description: 'Prepare the record of an Algorithm attempt that is otherwise ready to pass, before sending its closing message. Read only. Put the full proposed record in preview; do not show it in chat unless the learner asks. The short closing message is the learner\'s preview, and one save reply confirms this record. Call again after any change to the record, then send the updated message. Set accepted_reported only for a learner-reported Accepted on this submission. If it is false, only a reply giving both the Accepted verdict and the save, such as accepted, save or a clear equivalent, authorizes the write; a bare save confirmation, another verdict or no verdict does not. Not needed for a closeout card, which holds the record itself.',
     inputSchema: z.strictObject({ id: slugSchema, attempt_id: z.uuid(), accepted_reported: z.boolean().default(false), summary: z.string().trim().min(1).max(500).optional(), preview: z.string().trim().min(1).max(16000) }) },
   input => result(async () => ({ ...input, preview_id: createHash('sha256').update(JSON.stringify([input.summary, input.preview, input.accepted_reported])).digest('hex') })));
   const closingPreview = 'When a practice closing message names the file in To save, that message is the preview and one save reply confirms every file it names: ask for no further preview or confirmation.';
@@ -97,8 +101,12 @@ export function practiceSkill(settings: Settings, index: ReviewIndex & SessionIn
     scopes: settings.practice.writesEnabled ? [writeScope(settings)] : [],
     register: ({ server, store, writer, signal, result, authorizeScope }) => {
       const practice = new Practice(store, index, settings, signal, { writer });
-      registerPracticeTools(server, practice, settings, result,
-        () => authorizeScope(writeScope(settings)));
+      const authorizeWrite = () => authorizeScope(writeScope(settings));
+      registerPracticeTools(server, practice, settings, result, authorizeWrite);
+      if (settings.practice.enabled && settings.practice.writesEnabled) {
+        const drafts = new CloseoutDrafts(new PracticeNotes(store, settings.prefix, signal, settings.limits.practiceNoteBytes, writer));
+        registerCloseoutTools(server, new Closeout(practice, drafts, signal), settings, result, authorizeWrite);
+      }
     },
   };
 }
