@@ -106,7 +106,8 @@ export function buildCard(input: CloseoutInput, round: CheckedRound, files: Clos
   const suffix = continues ? ' & continue' : '';
   const save = !files.length ? null : !attempt ? 'Save canvas' : pending ? `Accepted - save${suffix}`
     : canvas_unavailable && !round.archived ? `Save record${suffix}` : `Save${suffix}`;
-  const recordable = attempt !== undefined && !round.archived;
+  // A reflection is stored with the record, which is written once.
+  const recordable = attempt !== undefined && !round.archived && !round.recorded;
   return { heading, title: topic.title.trim(), item_id: topic.id, attempt_id: attempt?.attempt_id ?? input.ungraded!.attempt_id, domain: topic.domain,
     schedule, completed_on: attempt?.completed_on ?? null, results: message.results, result_line: message.result_line ?? null,
     criteria: !attempt ? [] : primer ? [{ text: 'Taught in this session', met: null }]

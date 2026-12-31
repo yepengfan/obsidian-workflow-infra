@@ -269,8 +269,10 @@ describe('closeout rules', () => {
     const env = setup(), input = algorithmRound(env.store, 'awaiting');
     await env.service().practice.finishRound({ topic: input.topic, attempt: input.attempt! });
     const record = env.store.text(itemPath('longest-tram-ride')), result = await env.preview(input);
-    expect(result.card).toMatchObject({ heading: 'pass', buttons: { save: 'Save', not_accepted: false } });
-    expect(await env.saveAll(result.preview_id)).toMatchObject({ state: 'saved' });
+    expect(result.card).toMatchObject({ heading: 'pass', buttons: { save: 'Save', not_accepted: false, reflection: false } });
+    // The record is never rewritten, so a reflection that comes too late must not look saved.
+    expect((await env.preview({ ...input, attempt: { ...input.attempt!, reflection: 'Too late' } })).card.files.at(-1)).toEqual({ key: 'record', label: 'Review record', change: 'updated' });
+    expect(await env.saveAll((await env.preview(input)).preview_id)).toMatchObject({ state: 'saved' });
     expect(env.store.text(card)).toContain('Longest Tram Ride'); expect(env.store.text(itemPath('longest-tram-ride'))).toBe(record);
   });
 

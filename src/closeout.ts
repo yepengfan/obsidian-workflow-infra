@@ -60,7 +60,7 @@ export class Closeout {
     const cardFiles = files.map(({ file }) => file);
     if (attempt && !round.archived) {
       steps.push({ key: 'record', kind: 'record', fingerprint: digest(['record', topic.id, attemptId]) });
-      cardFiles.push({ key: 'record', label: attempt.reflection ? 'Review record with your reflection' : 'Review record', change: round.existing ? 'updated' : 'new' });
+      cardFiles.push({ key: 'record', label: attempt.reflection && !round.recorded ? 'Review record with your reflection' : 'Review record', change: round.existing ? 'updated' : 'new' });
       if (round.recorded) done.push('record');
       if (input.progress_path) {
         const step: DraftStep = { key: 'complete', kind: 'complete', fingerprint: digest(['complete', topic.id, attemptId]) };

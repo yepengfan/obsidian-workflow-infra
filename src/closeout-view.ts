@@ -267,7 +267,7 @@ async function startCloseout(App) {
   async function refresh() { try { status = await call('practice_closeout_status', { preview_id:id() }); checked = Date.now(); } catch { /* The last known state stays; every save is checked again. */ } }
 
   function actions() {
-    const { buttons } = data.card, list = [], off = busy || checking;
+    const buttons = { ...data.card.buttons, reflection:data.card.buttons.reflection && !status.recorded }, list = [], off = busy || checking;
     const add = (...input) => list.push(button(...input));
     if (dismissed || status.state === 'replaced') return list;
     if (busy) add('main', 'Saving ' + Math.min(status.saved.length + 1, data.card.files.length) + ' of ' + data.card.files.length, undefined, { kind:'main', off:true });
