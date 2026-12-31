@@ -507,9 +507,13 @@ error with its line in the availability report. Other domains are unaffected.
   retried attempt that is already recorded is returned without these checks,
   so a later edit of the map cannot make its retry fail.
 - `practice_review` returns the block's points in rotation order: never
-  examined, then last answered weak, partial and mastered, each least recently
-  examined first, by the order of the history entries. Points are read only from each entry's own Points section,
-  before any learner text.
+  examined, then last answered weak, then partial, each least recently examined
+  first, then last answered mastered, fewest times mastered first and then least
+  recently examined. Times mastered counts only `mastered` rounds, so a point
+  once missed is not pushed back; `examined` still counts every round. Recency
+  follows the order of the history entries, and ties keep the map's order.
+  Points are read only from each entry's own Points section, before any learner
+  text.
 - The consumer sets `placement_interval: 14`, so a block whose learner chose
   **Test me now** in triage starts at stage 4 when that placement review passes.
 - Review canvases are written only to
@@ -685,7 +689,9 @@ history section and the rotation it shares with SD Blocks points.
   Records match by id, so a title changed by a new clipping counts as never asked.
 - `practice_design_outline` with `problem` returns `deep_dives`, each
   `{id, title, asked, last_result, last_asked}`, in asking order: never asked, then
-  last answered weak, partial and mastered, each least recently asked first.
+  last answered weak, then partial, each least recently asked first, then last
+  answered mastered, fewest times mastered first and then least recently asked,
+  as for SD Blocks points. `asked` still counts every round.
   History comes from the review item `id`; with `concept_ids` nothing has been
   asked. The item id is never derived from the problem id. The list is empty for a
   problem without a row or a note without deep dives. A history whose rounds do not
