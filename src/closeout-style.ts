@@ -1,0 +1,98 @@
+/** Host style tokens first, Claude's documented values as the fallback for hosts that send none. */
+export const closeoutStyle = `
+:root{color-scheme:light dark}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent}
+.card{
+  --bg:var(--color-background-primary,light-dark(#fff,#30302e));
+  --soft:var(--color-background-secondary,light-dark(#f5f4ed,#262624));
+  --text:var(--color-text-primary,light-dark(#141413,#faf9f5));
+  --muted:var(--color-text-secondary,light-dark(#3d3d3a,#c2c0b6));
+  --faint:light-dark(#65645e,#a8a69d);
+  --line:var(--color-border-tertiary,light-dark(#1f1e1d26,#dedcd126));
+  --edge:var(--color-border-secondary,light-dark(#1f1e1d4d,#dedcd14d));
+  --strong:var(--color-background-inverse,light-dark(#141413,#faf9f5));
+  --on-strong:var(--color-text-inverse,light-dark(#fff,#141413));
+  --good:var(--color-text-success,light-dark(#265b19,#7ab948));--good-bg:var(--color-background-success,light-dark(#e9f1dc,#1b4614));
+  --bad:var(--color-text-danger,light-dark(#7f2c28,#ee8884));--bad-bg:var(--color-background-danger,light-dark(#f7ecec,#602a28));
+  --warn:var(--color-text-warning,light-dark(#5a4815,#d1a041));--warn-bg:var(--color-background-warning,light-dark(#f6eedf,#483a0f));
+  --info:var(--color-text-info,light-dark(#3266ad,#80aadd));--info-bg:var(--color-background-info,light-dark(#d6e4f6,#253e5f));
+  container:card/inline-size;position:relative;display:grid;grid-template-columns:minmax(0,1fr);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;
+  font:14px/1.5 var(--font-sans,"Anthropic Sans",system-ui,sans-serif);overflow:hidden}
+.loading{padding:20px!important;color:var(--muted)}
+.in{padding:20px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.foot{padding:0 20px 20px;display:grid;gap:12px}
+.tail{padding:0 20px 20px}
+.card h2,.card h3,.card p,.card ul,.card ol{margin:0;padding:0}
+.card h2{font-size:20px;line-height:1.3;font-weight:600;text-wrap:balance;overflow-wrap:anywhere}
+.card h3{font-size:14px;line-height:1.4;font-weight:600;margin-bottom:6px}
+.card p,.card li,.card td{overflow-wrap:anywhere}
+.head{display:grid;gap:6px;justify-items:start}
+.badge{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;line-height:1;padding:6px 10px 6px 8px;border-radius:99px}
+.badge.good{color:light-dark(#265b19,#a3d67a);background:var(--good-bg)}.badge.bad{color:light-dark(#7f2c28,#f7b5b2);background:var(--bad-bg)}
+.badge.warn{color:light-dark(#5a4815,#e6bd6a);background:var(--warn-bg)}.badge.idle{color:var(--muted);background:var(--soft)}.badge.info{color:light-dark(#2b5a99,#a9c8ee);background:var(--info-bg)}
+.next{color:var(--muted)}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.t-good{color:var(--good)}.t-bad{color:var(--bad)}.t-warn{color:var(--warn)}.t-idle{color:var(--faint)}.t-info{color:var(--info)}
+.card table{width:100%;border-collapse:collapse}
+.card th{font-weight:400;color:var(--faint);font-size:12px;text-align:left;padding:0 0 6px}
+.card td{padding:9px 0;border-top:1px solid var(--line);vertical-align:top}
+.card th:not(:first-child),.card td:not(:first-child){padding-left:16px}
+.res{white-space:nowrap;width:1%}
+.res span{display:inline-flex;align-items:center;gap:6px}
+.note{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.crit{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;color:var(--muted)}
+.crit li{position:relative;display:flex;gap:6px;align-items:flex-start}.crit svg{margin-top:2.5px}
+.dots{list-style:none;display:grid;gap:4px}
+.dots li{padding-left:16px;position:relative}.dots li:before{content:"";position:absolute;left:3px;top:.65em;width:5px;height:5px;border-radius:9px;background:var(--faint)}
+.sol{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}.sol h3{margin:0}
+.sol td,.sol th{min-width:4.5em}
+.sol ol{padding-left:22px}
+.card pre{margin:0;padding:12px 14px;border-radius:8px;overflow-x:auto;font:12.5px/1.55 var(--font-mono,ui-monospace,Menlo,monospace);tab-size:2;
+  background:linear-gradient(90deg,var(--soft) 30%,transparent) 0 0/32px 100% local no-repeat,linear-gradient(270deg,var(--soft) 30%,transparent) 100% 0/32px 100% local no-repeat,linear-gradient(90deg,#0003,transparent) 0 0/10px 100% scroll no-repeat,linear-gradient(270deg,#0003,transparent) 100% 0/10px 100% scroll no-repeat,var(--soft)}
+.card code{font:.9em var(--font-mono,ui-monospace,Menlo,monospace);background:var(--soft);border-radius:4px;padding:1px 4px}
+.card pre code{font:inherit;background:none;padding:0}
+.card a{color:var(--info)}
+.files{list-style:none;border-top:1px solid var(--line)}
+.files li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}
+.files svg{margin-top:2.5px}.files .st{color:var(--faint);white-space:nowrap}
+.files+.said{margin-top:8px!important}
+.files .why{color:var(--bad);font-size:13px;display:block}
+.spin{animation:s 1s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.card .msg{display:flex;gap:10px;padding:12px 14px;border-radius:8px;background:var(--soft)}
+.msg svg{margin-top:2.5px}.card .msg.bad{background:var(--bad-bg)}.card .msg.warn{background:var(--warn-bg)}.card .msg.info{background:var(--info-bg)}
+.msg b{display:block;font-weight:600}
+.act{display:flex;flex-wrap:wrap;gap:8px}
+.card button{font:inherit;font-weight:500;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--edge);background:transparent;color:var(--text);cursor:pointer}
+.card button:hover{background:var(--soft)}
+.card button.main{background:var(--strong);color:var(--on-strong);border-color:transparent}
+.card button.main:hover{opacity:.88}
+.card button[aria-disabled=true]{cursor:default;opacity:.55}
+.card :focus-visible{outline:2px solid var(--info);outline-offset:2px}
+.card .said{color:var(--muted);font-size:13px}
+.card details{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.card summary{cursor:pointer;padding:11px 0;font-weight:500}
+.card details>div{padding:6px 0 18px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.cap{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:8px}.card .cap h3{margin:0}.cap span{color:var(--muted);white-space:nowrap}
+.card .num{text-align:right;width:1%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.now{display:inline-block;font-size:12px;color:var(--info);background:var(--info-bg);border-radius:4px;padding:0 6px;white-space:nowrap}
+.never{color:var(--faint)}
+.hidden{position:absolute;top:0;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The host shows less than the card needs: the content scrolls and the main button stays in view. */
+.card.pinned{grid-template-rows:minmax(0,1fr) auto;height:var(--cap)}
+.pinned .scroll{position:relative;overflow-y:auto;min-height:0}
+.pinned .foot{padding:8px 12px;border-top:1px solid var(--line)}
+.pinned .foot .act{flex-wrap:nowrap}
+.pinned .foot .main{flex:1 1 auto}
+.pinned .foot button{white-space:nowrap}
+@container card (max-width:480px){
+  .in{padding:16px;gap:18px}.foot{padding:0 16px 16px}.tail{padding:0 16px 16px}
+  .card button,button{min-height:44px;padding:8px 10px}
+  .free .act{display:grid;grid-template-columns:1fr 1fr}
+  .free .act .main,.free .act .wide{grid-column:1/-1}
+  .crit{display:grid;gap:4px}
+  th:not(:first-child),td:not(:first-child){padding-left:12px!important}
+}
+`;

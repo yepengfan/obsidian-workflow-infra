@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest';
+import { Closeout } from '../src/closeout.js';
+import { CloseoutDrafts } from '../src/closeout-drafts.js';
+import type { CloseoutInput } from '../src/closeout-schema.js';
+import { closeoutPreviewSchema } from '../src/closeout-schema.js';
+import { NoteError } from '../src/paths.js';
+import { Practice } from '../src/practice.js';
+import { PracticeNotes } from '../src/practice-note.js';
+import { parseFrontmatter } from '../src/frontmatter.js';
+import { algorithm, algorithmRound, blockRound, clock, design, designRound, index, itemPath, prefix, progressPath, reviewCanvas, scene, sessionCanvas, today, ungradedRound, VaultStore } from './closeout-fixtures.js';
+import { runtimeSettings } from './runtime-fixtures.js';
+
+const settings = runtimeSettings({ prefix, practice: { enabled: true, writesEnabled: true, timeZone: 'Australia/Brisbane' } });
+
+/** Every call gets its own service, as every request does. */
+function setup(store = new VaultStore()) {
+  const time = { now: clock().getTime() };
+  const service = (signal = new AbortController().signal) => {
+    const practice = new Practice(store, index, settings, signal, { writer: store, now: () => new Date(time.now) });
+    const drafts = new CloseoutDrafts(new PracticeNotes(store, prefix, signal, settings.limits.practiceNoteBytes, store));
+    return { practice, closeout: new Closeout(practice, drafts, signal, () => time.now) };
+  };
+  const stage = async (path: string, text?: string) => ({ path, revision: null, snapshot: (await service().practice.stageCanvas(path, scene(text))).snapshot });
+  const preview = (input: CloseoutInput) => service().closeout.preview(closeoutPreviewSchema(2_000_000).parse(input));
+  const commit = (preview_id: string, verdict?: 'accepted' | 'not_accepted', signal?: AbortSignal) => service(signal).closeout.commit({ preview_id, verdict });
+  const status = (preview_id: string) => service().closeout.status({ preview_id });
+  const saveAll = async (preview_id: string, verdict?: 'accepted') => {
+    let result = await commit(preview_id, verdict);
+    for (let turn = 0; turn < 10 && result.state === 'partial' && !result.failed; turn++) result = await commit(preview_id);
+    return result;
+  };
+  const item = (id: string) => parseFrontmatter(store.text(itemPath(id))!)!;
+  /** Writes since the last call, without the previews themselves. */
+  const written = () => { const paths = store.writes.filter(path => !path.includes('.canvas-reviews/')); store.writes = []; return paths; };
+  const draft = () => [...store.files].find(([key]) => key.includes('.canvas-reviews/closeout/'))![1];
+  return { store, time, service, stage, preview, commit, status, saveAll, item, written, draft };
+}
+const blockItem = 'sdb-parcel-lockers', card = `${algorithm}Patterns/Sliding Window.md`, log = `${algorithm}Log/${today}.md`;
+
+describe('closeout preview', () => {
+  it('works out the result and date, names every file and writes no note', async () => {
+    const env = setup(), before = new Map(env.store.files);
+    const canvas = await env.stage(reviewCanvas);
+    const result = await env.preview(blockRound(canvas, ['points_answered']));
+    expect(result.card).toMatchObject({ heading: 'fail', title: 'Parcel Lockers', schedule: { state: 'next', next_review: '2026-11-15' },
+      criteria: [{ text: 'No help', met: true }, { text: 'Time 18/20 min', met: true }, { met: false }],
+      files: [{ key: 'canvas', label: 'Review canvas', change: 'new' }, { key: 'record', label: 'Review record', change: 'new' }], buttons: { save: 'Save', reflection: true, changes: true, finish: false } });
+    expect(result.status).toEqual({ state: 'ready', saved: [], recorded: false });
+    expect(result.closing_message).toMatch(/^### ❌ FAIL · Parcel Lockers · next review 2026-11-15\n/u);
+    expect(result.closing_message).toContain('**📝 To save**: Review canvas (new), Review record (new)');
+    expect(env.written()).toEqual([]);
+    for (const [path, text] of before) expect(env.store.files.get(path)).toBe(text);
+  });
+
+  it('never names what was not asked, before or in the preview of a recorded round', async () => {
+    const env = setup(), canvas = await env.stage(reviewCanvas), input = blockRound(canvas);
+    const first = await env.preview(input);
+    expect(JSON.stringify([first, await env.status(first.preview_id)])).not.toMatch(/unasked|secret|coverage/iu);
+    const design = await env.preview(designRound(env.store, await env.stage(sessionCanvas)));
+    expect(JSON.stringify([design, await env.status(design.preview_id), await env.commit(design.preview_id)])).not.toMatch(/unasked|secret|coverage/iu);
+    await env.saveAll(first.preview_id);
+    expect(JSON.stringify(await env.preview(input))).not.toMatch(/unasked|secret|coverage/iu);
+    expect(JSON.stringify((await env.status(first.preview_id)).block_signals ?? [])).not.toMatch(/unasked/u);
+  });
+
+  it.each<[string, (env: ReturnType<typeof setup>) => Promise<CloseoutInput>, string]>([
+    ['both kinds of round', async env => ({ ...blockRound(await env.stage(reviewCanvas)), ungraded: { attempt_id: 'round-1' } }), 'provide_attempt_or_ungraded'],
+    ['a block round without word of its canvas', async () => blockRound(undefined), 'canvas_required'],
+    ['points that differ from the shown results', async env => blockRound(await env.stage(reviewCanvas), [], { message: { results: [{ name: 'One', result: 'weak' }, { name: 'Two', result: 'mastered' }] } }), 'results_mismatch'],
+    ['a graded point that was not assessed', async env => blockRound(await env.stage(reviewCanvas), [], { message: { results: [{ name: 'One', result: 'not_assessed' }] } }), 'results_mismatch'],
+    ['a criterion without its text', async env => blockRound(await env.stage(reviewCanvas), [], { message: { criteria: [] } }), 'criteria_mismatch'],
+    ['a hidden best solution after a pass', async env => designRound(env.store, await env.stage(sessionCanvas), [], { message: { best_solution: { markdown: 'x', shown: false } } }), 'best_solution_must_be_shown'],
+    ['a hidden best solution of a block', async env => blockRound(await env.stage(reviewCanvas), ['points_answered'], { message: { best_solution: { markdown: 'x', shown: false } } }), 'best_solution_must_be_shown'],
+    ['no best solution', async env => blockRound(await env.stage(reviewCanvas), [], { message: { best_solution: undefined } }), 'best_solution_required'],
+    ['a passing algorithm without a verdict', async env => algorithmRound(env.store, undefined), 'verdict_mismatch'],
+    ['a verdict that cannot change a fail', async env => algorithmRound(env.store, 'awaiting', ['no_substantive_help']), 'verdict_mismatch'],
+    ['a primer without the taught criterion', async env => blockRound(await env.stage(reviewCanvas), [], { primer: true }), 'primer_mismatch'],
+    ['an ungraded round with every point assessed', async env => ungradedRound(await env.stage(reviewCanvas), { message: { results: [{ name: 'One', result: 'mastered' }] } }), 'ungraded_round_mismatch'],
+    ['an unknown point', async env => blockRound(await env.stage(reviewCanvas), [], { attempt: { points: [{ id: 'nothing', result: 'mastered', evidence: 'e' }, { id: 'door-left-open', result: 'mastered', evidence: 'e' }] } }), 'block_points_mismatch'],
+    ['a future date', async env => blockRound(await env.stage(reviewCanvas), [], { attempt: { completed_on: '2026-11-15' } }), 'review_date_is_in_future'],
+    ['a stale note revision', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: card, revision: '"old"', edits: [{ old: 'a', replacement: 'b' }] }] }), 'revision_conflict'],
+    ['an edit without its anchor', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: card, revision: env.store.revision(card), edits: [{ old: 'missing', replacement: 'b' }] }] }), 'edit_anchor_not_unique'],
+    ['a new note over an existing one', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: card, content: 'other' }] }), 'note_already_exists'],
+    ['a note that is both new and updated', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: card, content: 'x', revision: 'y' }] }), 'invalid_note_change'],
+    ['one file twice', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: log, content: 'x' }, { path: log, content: 'y' }] }), 'duplicate_path'],
+    ['a note of another domain', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: `${design}Patterns/A.md`, content: 'x' }] }), 'invalid_path'],
+    ['the review record as a note', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: itemPath('longest-tram-ride'), content: 'x' }] }), 'invalid_path'],
+    ['a path outside practice', async env => algorithmRound(env.store, 'accepted', [], { notes: [{ path: `${algorithm}AGENTS.md`, content: 'x' }] }), 'invalid_path'],
+    ['a canvas reviewed again', async env => { const canvas = await env.stage(reviewCanvas); await env.stage(reviewCanvas, 'Newer'); return blockRound(canvas); }, 'canvas_review_superseded'],
+    ['a session note that closes itself', async env => designRound(env.store, await env.stage(sessionCanvas), [], { notes: [{ path: progressPath, revision: env.store.revision(progressPath), edits: [{ old: 'system-design/wip', replacement: 'system-design/done' }] }] }), 'use_practice_finish_round'],
+  ])('refuses %s and stores nothing', async (_name, input, code) => {
+    const env = setup(), value = await input(env);
+    await expect(env.preview(value)).rejects.toMatchObject({ code });
+    expect([...env.store.files.keys()].some(key => key.includes('closeout/'))).toBe(false);
+  });
+});
+
+describe('closeout save', () => {
+  it('saves a System Design round in order, one step per call, exactly as previewed', async () => {
+    const env = setup();
+    env.store.set(itemPath('sdb-offline-copies'), `---\nid: sdb-offline-copies\ndomain: sd-blocks\ntitle: Offline Copies\nstatus: active\nprompt: p\nreview_count: 1\nstage: 3\nlast_review: 2026-11-01\nnext_review: 2026-12-20\nattempt_ids: [x]\n---\n`);
+    const input = designRound(env.store, await env.stage(sessionCanvas)), { preview_id, card: shown } = await env.preview(input);
+    expect(shown.files.map(file => file.label)).toEqual(['Canvas', 'Progress note', 'Pattern card: Versioned Files', 'Review record', 'Session and profile']);
+    expect(shown.buttons.save).toBe('Save & continue');
+    const steps = [];
+    for (let turn = 0; turn < 5; turn++) { const result = await env.commit(preview_id); steps.push([result.state, result.saved.at(-1), env.written()]); }
+    expect(steps.map(([state, key]) => [state, key])).toEqual([['partial', 'canvas'], ['partial', 'note-1'], ['partial', 'note-2'], ['partial', 'record'], ['saved', 'complete']]);
+    expect(steps[0]![2]).toEqual([sessionCanvas]); expect(steps[1]![2]).toEqual([progressPath]); expect(steps[2]![2]).toEqual([`${design}Patterns/Versioned Files.md`]);
+    expect(steps[3]![2]).toContain(itemPath('museum-audio-guide')); expect(steps[4]![2]).toContain(`${design}Profile.md`);
+    const session = env.store.text(progressPath)!;
+    expect(session).toContain('- Private learning'); expect(session).toContain('system-design/done'); expect(session).not.toContain('confirmed_registration');
+    const { metadata, body } = env.item('museum-audio-guide');
+    expect(metadata).toMatchObject({ review_count: 1, stage: 1, next_review: '2026-11-15', attempt_ids: ['museum-1'] });
+    expect(body).toContain('Fix next time:\n- Give each recording a new name.\n\nBest solution:\n\nPrivate best solution');
+    const status = await env.status(preview_id);
+    expect(status).toMatchObject({ state: 'saved', recorded: true, block_signals: [{ block: 'offline-copies', result: 'pulled_forward' }], result: { passed: true, round: 1, next_review: '2026-11-15', completed_on: today, coverage: { status: 'ready' } } });
+    const { coverage } = status.result as unknown as { coverage: { tables: { kind: string; covered: number; total: number }[] } };
+    expect(coverage.tables).toMatchObject([{ kind: 'deep_dives', covered: 1, total: 2 }, { kind: 'core_blocks', covered: 1, total: 1 }]);
+  });
+
+  it('gives the same record as practice_finish_round', async () => {
+    const card = setup(), text = setup(), input = blockRound(await card.stage(reviewCanvas), ['points_answered']);
+    await card.saveAll((await card.preview(input)).preview_id);
+    await text.service().practice.finishRound({ topic: input.topic, attempt: { ...input.attempt!, observations: 'Fix next time:\n- Cancel the old code when creating the new one.\n\nBest solution:\n\n' + input.message.best_solution!.markdown } });
+    expect(card.store.text(itemPath(blockItem))).toBe(text.store.text(itemPath(blockItem)));
+  });
+
+  it.each([['canvas', reviewCanvas], ['record', itemPath(blockItem)]])('stops at a failed %s, says what is missing and continues with only that', async (key, path) => {
+    const env = setup(), { preview_id } = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    env.store.beforePut = target => { if (target === path) throw new NoteError('note_unavailable'); };
+    let result = await env.commit(preview_id);
+    if (key === 'record') { expect(result).toMatchObject({ state: 'partial', saved: ['canvas'] }); result = await env.commit(preview_id); }
+    expect(result).toMatchObject({ saved: key === 'record' ? ['canvas'] : [], recorded: false, failed: { key, code: 'note_unavailable', retry: true } });
+    expect(env.store.text(itemPath(blockItem))).toBeUndefined();
+    env.store.beforePut = undefined; env.written(); env.time.now += 24 * 60 * 60 * 1000;
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.written().includes(reviewCanvas)).toBe(key === 'canvas');
+    // The retry a day later keeps the day the round ended.
+    expect(env.item(blockItem).metadata).toMatchObject({ review_count: 1, last_review: today, attempt_ids: ['round-1'] });
+  });
+
+  it.each(['canvas', 'note', 'record', 'receipt'])('counts a %s write whose answer was lost as saved, without writing it again', async lost => {
+    const env = setup(), input = lost === 'note' ? algorithmRound(env.store, 'accepted') : blockRound(await env.stage(reviewCanvas));
+    const { preview_id } = await env.preview(input);
+    const target = { canvas: reviewCanvas, note: card, record: itemPath(blockItem), receipt: 'closeout/' }[lost]!;
+    const controller = new AbortController(); let writes = 0;
+    env.store.afterPut = path => {
+      if (!path.includes(target) || ++writes < (lost === 'receipt' || lost === 'record' ? 2 : 1)) return;
+      env.store.afterPut = undefined; controller.abort(); throw new NoteError('timeout');
+    };
+    let result = await env.commit(preview_id, undefined, controller.signal);
+    if (lost === 'record') result = await env.commit(preview_id, undefined, controller.signal);
+    expect(result.failed).toMatchObject({ code: 'timeout', retry: true });
+    env.written();
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' });
+    if (lost !== 'receipt') expect(env.written()).not.toContain(target);
+    expect(env.item(input.topic.id).metadata).toMatchObject({ review_count: 1 });
+  });
+
+  it('records once when Save is clicked twice at the same time', async () => {
+    for (const domain of ['block', 'design', 'algorithm'] as const) {
+      const env = setup();
+      const input = domain === 'block' ? blockRound(await env.stage(reviewCanvas)) : domain === 'design' ? designRound(env.store, await env.stage(sessionCanvas)) : algorithmRound(env.store, 'awaiting');
+      const { preview_id } = await env.preview(input), verdict = domain === 'algorithm' ? 'accepted' as const : undefined;
+      const click = async () => {
+        let result = await env.commit(preview_id, verdict);
+        for (let turn = 0; turn < 20 && result.state !== 'saved'; turn++) { expect(result.failed?.retry ?? true).toBe(true); result = await env.commit(preview_id, verdict); }
+        return result.state;
+      };
+      expect(await Promise.all([click(), click(), click()])).toEqual(['saved', 'saved', 'saved']);
+      expect(env.item(input.topic.id).metadata).toMatchObject({ review_count: 1, attempt_ids: [input.attempt!.attempt_id] });
+      expect(await env.commit(preview_id)).toMatchObject({ state: 'saved', result: { round: 1 } });
+      expect(env.item(input.topic.id).metadata.review_count).toBe(1);
+    }
+  });
+
+  it('leaves an edit made elsewhere untouched and carries saved files into the new preview', async () => {
+    const env = setup(), input = algorithmRound(env.store, 'accepted', [], {});
+    input.notes.reverse();
+    const { preview_id } = await env.preview(input);
+    expect(await env.commit(preview_id)).toMatchObject({ saved: ['note-1'] });
+    const edited = env.store.text(card)! + '\nMy own line\n'; env.store.set(card, edited);
+    expect(await env.commit(preview_id)).toMatchObject({ state: 'partial', saved: ['note-1'], failed: { key: 'note-2', code: 'revision_conflict', retry: false } });
+    expect(env.store.text(card)).toBe(edited); expect(env.store.text(itemPath('longest-tram-ride'))).toBeUndefined();
+    const updated = { ...input, notes: [input.notes[0]!, { ...input.notes[1]!, revision: env.store.revision(card) }] };
+    await expect(env.preview(updated)).rejects.toMatchObject({ code: 'closeout_saving' });
+    env.time.now += 16_000;
+    const next = await env.preview(updated);
+    expect(next.status).toMatchObject({ state: 'partial', saved: ['note-1'] });
+    expect(await env.commit(preview_id)).toMatchObject({ state: 'replaced' }); expect(await env.status(preview_id)).toMatchObject({ state: 'replaced' });
+    env.written();
+    expect(await env.saveAll(next.preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.written()).not.toContain(log); expect(env.store.text(card)).toContain('My own line');
+  });
+
+  it('ends the earlier preview when a new one is made, and none can overlap a running save', async () => {
+    const env = setup(), canvas = await env.stage(reviewCanvas), first = await env.preview(blockRound(canvas)), second = await env.preview(blockRound(canvas, ['points_answered']));
+    expect(await env.commit(first.preview_id)).toMatchObject({ state: 'replaced', saved: [] }); expect(env.written()).toEqual([]);
+    let during: unknown;
+    env.store.beforePut = async path => { if (path === reviewCanvas) { env.store.beforePut = undefined; during = await env.preview(blockRound(canvas)).catch(error => error.code); } };
+    await env.commit(second.preview_id);
+    expect(during).toBe('closeout_saving');
+    expect(await env.saveAll(second.preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.item(blockItem).metadata).toMatchObject({ last_result: 'failed' });
+  });
+
+  it('refuses a result or date that changed since the preview', async () => {
+    const env = setup(), { preview_id } = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    const other = blockRound(undefined, [], { attempt: { attempt_id: 'other' } });
+    await env.service().practice.finishRound({ topic: other.topic, attempt: other.attempt! });
+    env.written();
+    expect(await env.commit(preview_id)).toMatchObject({ state: 'outdated', saved: [] });
+    expect(env.written()).toEqual([]); expect(env.item(blockItem).metadata).toMatchObject({ review_count: 1 });
+  });
+
+  it('refuses a changed outcome also when it changes just before the record', async () => {
+    const env = setup(), { preview_id } = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    await env.commit(preview_id);
+    const other = blockRound(undefined, [], { attempt: { attempt_id: 'other' } }).attempt!, topic = blockRound(undefined).topic;
+    const service = env.service(), expected = (await service.practice.expectedRound(topic, blockRound(undefined).attempt!)).outcome;
+    await env.service().practice.finishRound({ topic, attempt: other });
+    await expect(service.practice.recordRound({ topic, attempt: blockRound(undefined).attempt! }, expected)).rejects.toMatchObject({ code: 'round_outcome_changed' });
+    expect(env.item(blockItem).metadata).toMatchObject({ review_count: 1 });
+  });
+
+  it('keeps an unsaved preview for 7 days, but always finishes a save that has started', async () => {
+    const week = 7 * 24 * 60 * 60 * 1000 + 1;
+    const idle = setup(), unsaved = await idle.preview(blockRound(await idle.stage(reviewCanvas)));
+    idle.time.now += week;
+    expect(await idle.commit(unsaved.preview_id)).toMatchObject({ state: 'expired' }); expect(idle.written()).toEqual([]);
+    const begun = setup(), started = await begun.preview(blockRound(await begun.stage(reviewCanvas)));
+    await begun.commit(started.preview_id); begun.time.now += week;
+    expect(await begun.saveAll(started.preview_id)).toMatchObject({ state: 'saved' });
+    expect(begun.item(blockItem).metadata).toMatchObject({ last_review: today });
+  });
+
+  it('does not record again a round that was saved in chat meanwhile', async () => {
+    const env = setup(), input = blockRound(await env.stage(reviewCanvas)), { preview_id } = await env.preview(input);
+    await env.service().practice.finishRound({ topic: input.topic, attempt: input.attempt! });
+    expect(await env.status(preview_id)).toMatchObject({ state: 'ready', recorded: true });
+    const record = env.store.text(itemPath(blockItem));
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' });
+    expect(env.store.text(itemPath(blockItem))).toBe(record);
+    expect(await env.preview(input)).toMatchObject({ status: { state: 'saved', recorded: true } });
+  });
+
+  it('keeps only a receipt after the save', async () => {
+    const env = setup(), { preview_id } = await env.preview(designRound(env.store, await env.stage(sessionCanvas)));
+    expect(env.draft()).toContain('Private');
+    await env.saveAll(preview_id);
+    expect(env.draft()).not.toMatch(/Private|Museum Audio|Fix|recording/u);
+    expect([...env.store.files.keys()].find(key => key.includes('closeout/'))).toMatch(/closeout\/[a-f0-9]{64}\.md$/u);
+  });
+});
+
+describe('closeout rules', () => {
+  it('saves an Algorithm attempt only with the Accepted verdict', async () => {
+    const env = setup(), result = await env.preview(algorithmRound(env.store, 'awaiting', [], { continues: true }));
+    expect(result.card).toMatchObject({ heading: 'pending', buttons: { save: 'Accepted - save & continue', not_accepted: true, show_solution: false }, best_solution: { show: 'after_save' } });
+    expect(result.closing_message).toContain('⏳ PASS once Accepted'); expect(result.closing_message).not.toContain('return best');
+    await expect(env.commit(result.preview_id)).rejects.toMatchObject({ code: 'verdict_required' });
+    expect(env.written()).toEqual([]);
+    expect(await env.saveAll(result.preview_id, 'accepted')).toMatchObject({ state: 'saved' });
+    const { body } = env.item('longest-tram-ride');
+    expect(body).toContain('Best solution shown after saving'); expect(body).toContain('The learner reported Accepted when saving.'); expect(body).not.toContain('return best');
+  });
+
+  it('closes a preview the judge did not accept, so an old card cannot save it', async () => {
+    const env = setup(), { preview_id } = await env.preview(algorithmRound(env.store, 'awaiting'));
+    expect(await env.commit(preview_id, 'not_accepted')).toMatchObject({ state: 'closed' });
+    expect(await env.commit(preview_id, 'accepted')).toMatchObject({ state: 'closed' }); expect(await env.status(preview_id)).toMatchObject({ state: 'closed' });
+    expect(env.written()).toEqual([]);
+    expect(await env.preview(algorithmRound(env.store, 'accepted'))).toMatchObject({ status: { state: 'ready' } });
+  });
+
+  it.each([[false, 'Best solution not viewed'], [true, 'return best']])('records whether a held-back solution was opened: %s', async (opened, text) => {
+    const env = setup(), result = await env.preview(algorithmRound(env.store, undefined, ['tests_pass']));
+    expect(result.card).toMatchObject({ heading: 'fail', best_solution: { show: 'on_request' }, buttons: { show_solution: true } });
+    expect(result.closing_message).not.toContain('return best');
+    await env.saveAll(opened ? result.solution_preview_id! : result.preview_id);
+    expect(env.item('longest-tram-ride').body).toContain(text);
+    // Both ids stay good for looking at the saved round.
+    expect(await env.status(result.preview_id)).toMatchObject({ state: 'saved' }); expect(await env.status(result.solution_preview_id!)).toMatchObject({ state: 'saved' });
+  });
+
+  it('saves only the canvas of a round that cannot be graded', async () => {
+    const env = setup(), result = await env.preview(ungradedRound(await env.stage(reviewCanvas)));
+    expect(result.card).toMatchObject({ heading: 'not_graded', schedule: { state: 'unchanged', next_review: null }, criteria: [], best_solution: null,
+      buttons: { save: 'Save canvas', reflection: false, changes: false, finish: true } });
+    expect(await env.saveAll(result.preview_id)).toMatchObject({ state: 'saved', recorded: false });
+    expect(env.written()).toEqual([reviewCanvas]); expect((await env.status(result.preview_id)).result).toBeUndefined();
+    const without = await env.preview(ungradedRound(undefined, { canvas_unavailable: true }));
+    expect(without.card.buttons).toMatchObject({ save: null, finish: true });
+  });
+
+  it('shows a primer as learned, and a missing canvas as a record only', async () => {
+    const env = setup(), result = await env.preview(blockRound(undefined, ['no_substantive_help'], { primer: true, canvas_unavailable: true, continues: true }));
+    expect(result.card).toMatchObject({ heading: 'learned', criteria: [{ text: 'Taught in this session', met: null }], buttons: { save: 'Save record & continue' }, files: [{ key: 'record' }] });
+    expect(result.closing_message).not.toContain('❌'); expect(result.closing_message).toContain('no canvas');
+    expect(await env.saveAll(result.preview_id)).toMatchObject({ state: 'saved' });
+  });
+
+  it('places a familiar block, once', async () => {
+    const env = setup(), input = blockRound(await env.stage(reviewCanvas), [], { attempt: { placement: true } }), result = await env.preview(input);
+    expect(result.card.schedule).toEqual({ state: 'next', next_review: '2026-11-28' });
+    await env.saveAll(result.preview_id);
+    expect(env.item(blockItem).metadata).toMatchObject({ stage: 4, next_review: '2026-11-28' });
+    await expect(env.preview(blockRound(undefined, [], { canvas_unavailable: true, attempt: { attempt_id: 'round-2', placement: true } }))).rejects.toMatchObject({ code: 'placement_requires_first_attempt' });
+  });
+
+  it('offers no record for an archived item, and says when a pass archives one', async () => {
+    const env = setup(), note = (status: string, next: string | null) => env.store.set(itemPath(blockItem), `---\nid: ${blockItem}\ndomain: sd-blocks\ntitle: Parcel Lockers\nstatus: ${status}\nprompt: p\nreview_count: 5\nstage: 5\nlast_review: 2026-10-01\nnext_review: ${next}\nattempt_ids: []\n---\n`);
+    note('active', '2026-11-14');
+    expect((await env.preview(blockRound(await env.stage(reviewCanvas)))).card).toMatchObject({ schedule: { state: 'archives', next_review: null } });
+    note('archived', null);
+    const result = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    expect(result.card).toMatchObject({ schedule: { state: 'archived' }, files: [{ key: 'canvas' }], buttons: { save: 'Save', reflection: false } });
+    const record = env.store.text(itemPath(blockItem));
+    expect(await env.saveAll(result.preview_id)).toMatchObject({ state: 'saved', recorded: false });
+    expect(env.store.text(itemPath(blockItem))).toBe(record);
+    expect((await env.preview(blockRound(undefined, [], { canvas_unavailable: true, attempt: { attempt_id: 'round-2' } }))).card.buttons.save).toBeNull();
+  });
+
+  it('keeps a reflection word for word', async () => {
+    const env = setup(), result = await env.preview(blockRound(await env.stage(reviewCanvas), [], { attempt: { reflection: 'My own **words**, kept.' } }));
+    expect(result.card.files.at(-1)!.label).toBe('Review record with your reflection');
+    await env.saveAll(result.preview_id);
+    expect(env.item(blockItem).body).toContain('#### My reflection\n\nMy own **words**, kept.\n');
+  });
+});
