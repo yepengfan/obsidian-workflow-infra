@@ -29,9 +29,9 @@ shell/file/script steps and automatic writes in the upstream skill.
 - For a new session, call `practice_design_template` with the topic and a safe
   short topic. It returns unsaved progress.md and Excalidraw drafts in
   `Solutions/<short-topic>-<today>/`, plus native `canvas.drawing` data. Render the
-  unsaved canvas before the first interview question. Preview both file saves,
-  obtain explicit confirmation,
-  and call `practice_create_note` separately for each file. Never overwrite an
+  unsaved canvas before the first interview question. Preview both file saves
+  as the final reply of a later turn that opens no canvas or choice tool.
+  After explicit confirmation, call `practice_create_note` separately for each file. Never overwrite an
   existing file. On a conflict, list and reread it before deciding whether to
   resume; report each file's save status, including partial success. Do not
   recreate the canvas on resume or claim the folder exists before saves succeed.
@@ -82,7 +82,7 @@ shell/file/script steps and automatic writes in the upstream skill.
   ended round is recorded.
 - Before sending the closing message, classify the patterns and prepare each
   Pattern/Insight/Log and progress.md edit, reading existing notes with their revisions.
-  Its one save button confirms the classification and every file named in **To save**;
+  One save reply confirms the classification and every file named in **To save**;
   then save them using practice note tools. Preserve existing
   daily entries and metadata. Save Insights only when supported by actual learning
   evidence. Core Concepts, Key Technologies, Design Patterns, templates, indexes

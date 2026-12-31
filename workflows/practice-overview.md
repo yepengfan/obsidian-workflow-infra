@@ -46,10 +46,10 @@ or due-review handoff. A declined reminder is not repeated during this entry.
   partial and name the missing coverage. Do not claim complete order, that
   there are no due reviews, or that all domains have been checked. Offer retry
   or an explicit narrower-domain choice.
-- When there is due work, invoke the session's native selection tool if available.
-  Pass the available domains and listed items as choices, including a way to show
-  more when the list is shortened. A table or lettered list is not a tool call.
-  If native selection is unavailable, ask one concise question instead.
+- When there is due work, send the overview as the final reply and end it with one concise
+  question: which domain or item to start, or to show more when the list is shortened.
+  Use the session's native selection tool instead only when its question and choices hold
+  the whole overview: counts, titles, due dates and anything unavailable or partial.
   Wait for selection; do not automatically begin the first or oldest item. A selected item identifies
   its persisted domain; verify its active state and resolve mismatches first.
   Call `practice` with that domain to load its instructions and live guard.
@@ -66,15 +66,16 @@ assessment with System Design assessment.
 
 Keep independent attempts neutral and preserve learner reflections verbatim. End each
 attempt with the **Closing message** in `Learning/Practice/Review/AGENTS.md`, which is
-also its save preview; preview and confirm any other save. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. After `Save & continue`, refresh the selected
+also its save preview; preview and confirm any other save. System Design step-transition autosave is enabled for the active round's canvas and progress note unless the learner opts out. This narrow exception covers both checkpoint writes. When the learner replies `next` to the save report, refresh the selected
 queue and start its next due item. An unsaved or paused attempt must not be presented as recorded or
 completed. A session may span multiple days: a saved progress/canvas checkpoint
 is not completion or a failed attempt. Resume the selected WIP session;
 only recording an actually ended round updates its schedule, using the local
 completion date rather than checkpoint, start or later save dates.
 Honor an explicit request to continue without saving, retaining the
-unsaved draft and distinguishing it from the persisted queue. Re-fetch the
-chosen queue before claiming its due work is complete. A failed queue read
+unsaved draft and distinguishing it from the persisted queue. After saving the last
+item known to be due, re-fetch the chosen queue before the save report, and claim its due
+work is complete only if none is left. A failed queue read
 does not authorize an automatic new-problem handoff.
 
 Each domain's `time_limits` entry is a one-time continuation check-in; work past it may continue but fails `within_time_limit` where the module declares it. Follow the selected domain's timing and completion rules in its workflow.
@@ -83,15 +84,15 @@ own time budgets. At the end of the sitting, wait before starting another proble
 
 ## Choose a domain for new practice
 
-When the complete overview has no due items, ask which available domain to use for new
-practice and wait. Re-check
+When the complete overview has no due items, say so in the question that asks which
+available domain to use for new practice, and wait. Re-check
 availability with `practice` without a domain at this handoff; use the returned
 availability for this phase instead of restarting the initial overview. If only one domain
 is conclusively enabled, enter it directly. If availability is partial, explain
 that before an explicit choice; if none are available, stop.
 
-After the last due review of the selected scope, stop: say that its due reviews are done
-and name any other domain that still has due work. If the learner already asked for new
+After the last due review of the selected scope, stop: say in the save report that its
+due reviews are done, and name any other domain that still has due work. If the learner already asked for new
 practice, offer that problem or domain by name and wait. After new practice, stop without
 starting a review.
 

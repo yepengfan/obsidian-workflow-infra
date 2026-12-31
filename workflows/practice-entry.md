@@ -34,7 +34,7 @@ before an independent review ends. End each attempt with the **Closing message**
 `Learning/Practice/Review/AGENTS.md`, which is also its save preview. Keep a stable
 attempt ID and actual completion date across retries.
 
-After `Save & continue`, refresh the queue and start the next due item.
+When the learner replies `next` to the save report, refresh the queue and start the next due item.
 Paused attempts stay on the current item. With writes
 disabled, explain that the round is unsaved and keep its draft in chat; do not
 pretend the persisted queue advanced. Honor a request to continue without saving.
