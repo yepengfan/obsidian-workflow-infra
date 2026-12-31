@@ -179,14 +179,14 @@ export class Practice {
       // A standalone review carries no evidence, so evidence-based module checks do not apply.
       : await this.checkAttempt(domain, input.id, { ...input, concept_ids: current.item.concept_ids, concept_observations: undefined });
     const recorded = await this.recordChecked(input, details, STANDALONE_SESSION);
-    return { ...recorded, ...await this.coverage(domain, input.id, input) };
+    return { ...recorded, ...await this.coverage(domain, input.id, input.attempt_id) };
   }
   /**
    * What the saved rounds of an item have examined, for the result of a
    * confirmed save. The save stands even when this cannot be worked out or
    * takes too long, so a failure is reported in the field and never thrown.
    */
-  private async coverage(domain: PracticeDomain, id: string, attempt: { attempt_id: string; problem?: string }) {
+  private async coverage(domain: PracticeDomain, id: string, attemptId: string) {
     const module = this.modules[domain];
     if (!module?.coverage) return {};
     let expire = () => {};
@@ -195,7 +195,7 @@ export class Practice {
     this.signal.addEventListener('abort', expire, { once: true });
     if (this.signal.aborted) expire();
     try {
-      const tables = await Promise.race([expired, this.savedRounds(id, attempt).then(saved => module.coverage!(id, saved))]);
+      const tables = await Promise.race([expired, this.savedRounds(id, attemptId).then(saved => module.coverage!(id, saved))]);
       return { coverage: { status: 'ready' as const, tables } };
     } catch (error) {
       const reason = this.signal.aborted ? 'timeout' : error instanceof OperationError ? error.code : 'note_unavailable';
@@ -206,7 +206,7 @@ export class Practice {
     }
   }
   /** The item's rounds as its note holds them now, read after the save. */
-  private async savedRounds(id: string, { attempt_id, problem }: { attempt_id: string; problem?: string }): Promise<SavedRounds> {
+  private async savedRounds(id: string, attemptId: string): Promise<SavedRounds> {
     const { item, body } = await this.items.note(id);
     const history = parseHistory(body);
     // Learner text that imitates a whole entry must not count as a round.
@@ -217,15 +217,16 @@ export class Practice {
       const attempt = item.attempt_ids[index - offset], session = attempt === undefined ? undefined : item.attempt_sessions[attempt];
       return { attempt_id: attempt, session: session === STANDALONE_SESSION ? undefined : session };
     });
-    return { history, attempts, current: attempts.findIndex(attempt => attempt.attempt_id === attempt_id), problem };
+    // The problem comes from the note, not from the call: a retry is not checked, so it must not choose whose targets are named.
+    return { history, attempts, current: attempts.findIndex(attempt => attempt.attempt_id === attemptId), problem: item.attempt_subjects[attemptId] };
   }
   /**
    * Records an attempt whose module fields were already checked, with their history section. `session` names
    * where it was finished from; a standalone review records `STANDALONE_SESSION`, so every new attempt has one.
    */
   private recordChecked(input: z.infer<typeof recordReviewSchema>, details: string | undefined, session: string) {
-    const { id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement } = input;
-    return this.items.record({ id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, details, session });
+    const { id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, problem } = input;
+    return this.items.record({ id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, details, session, subject: problem });
   }
   async finishRound({ topic, attempt, progress_path }: z.infer<typeof finishRoundSchema>) {
     if (topic.domain !== 'system-design' && attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
@@ -331,7 +332,7 @@ export class Practice {
     }
     const finish = this.modules[topic.domain];
     const extra = finish?.finish ? await finish.finish(topic.id, { ...attempt, concept_observations: stored }) : {};
-    return { ...summarySchema.parse(verified.item), attempt_id: attempt.attempt_id, verified: true, ...extra, ...await this.coverage(topic.domain, topic.id, attempt) };
+    return { ...summarySchema.parse(verified.item), attempt_id: attempt.attempt_id, verified: true, ...extra, ...await this.coverage(topic.domain, topic.id, attempt.attempt_id) };
   }
 
   private async persistDesignProfile(progressPath: string, attemptId: string, date: string, observations: z.infer<typeof conceptObservationSchema>[]) {

@@ -718,7 +718,9 @@ returns `coverage` for SD Blocks and System Design, so a client never counts by 
   round without per-target results or a session counts nothing.
 - `{status: "unavailable", reason}` never means the save failed. The coverage is worked
   out after the save is confirmed, with its own time limit. `problem_not_named` is a
-  System Design attempt without `problem`; other reasons are error codes.
+  System Design attempt recorded without `problem`; other reasons are error codes.
+- The item keeps each attempt's problem in `attempt_subjects`, written with the attempt. A
+  retry uses that one, whatever problem it names.
 - It names targets no round has asked, so no tool returns it before a save, and it is
   never written into a note. It also covers an item the round has just archived, which
   `practice_review` refuses.

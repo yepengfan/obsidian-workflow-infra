@@ -58,7 +58,7 @@ export interface SavedRounds {
   readonly attempts: readonly { readonly attempt_id?: string; readonly session?: string }[];
   /** The index of the round this save recorded, or already had. */
   readonly current: number;
-  /** The problem of the block map the saved attempt named. */
+  /** The problem of the block map the attempt named when it was recorded. */
   readonly problem?: string;
 }
 

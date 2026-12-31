@@ -2373,6 +2373,19 @@ describe('coverage after a saved round', () => {
       ['core_blocks Core blocks 2/2', '*Dealing with Contention 1 mastered 2026-11-14', '*Redis 1 partial 2026-11-14']]);
   });
 
+  it('keeps a retry to the problem the round was recorded for', async () => {
+    const all = env();
+    all.store.files.set(sd + 'Question Breakdowns/Other.md', '# Other\n## Deep Dives\n### 1) Secret?\n');
+    all.store.files.set(blockMapPath, all.store.files.get(blockMapPath)! + '| other | [[Question Breakdowns/Other]] | redis | |\n');
+    const first = tables(await design(all, 'one', { deep_dives: [dive('beta', 'weak')] }));
+    expect(tables(await design(all, 'one', { problem: 'other' }))).toEqual(first);
+    const recorded = await all.practice.record({ id: designRequest.id, revision: 'any', attempt_id: 'one', criteria: criteria('system-design'), completed_on: '2026-11-14', problem: 'other' });
+    expect(tables(recorded)).toEqual(first);
+    // A round recorded without a problem, or before it was stored, names none on a retry either.
+    await design(all, 'no-problem', { problem: undefined });
+    expect(await design(all, 'no-problem', { problem: 'other' })).toMatchObject({ coverage: { status: 'unavailable', reason: 'problem_not_named' } });
+  });
+
   it('reports why there is no coverage without a problem, and adds no field for Algorithm', async () => {
     const all = env();
     expect(await design(all, 'no-row', { problem: undefined })).toMatchObject({ verified: true, coverage: { status: 'unavailable', reason: 'problem_not_named' } });
