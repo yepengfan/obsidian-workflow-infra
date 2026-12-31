@@ -170,7 +170,7 @@ async function startCloseout(App) {
     return el('section', null, el('h3', null, busy ? 'Saving' : status.state === 'saved' ? 'Saved' : started ? 'Files' : 'To save'),
       el('ul', { class:'files' }, view.files.map(file => {
         let look = ['file', 't-idle', file.change === 'new' ? 'New' : 'Updated'], why;
-        if (status.saved.includes(file.key)) look = ['ok', 't-good', 'Saved'];
+        if (status.saved.includes(file.key) || (file.key === 'record' && status.recorded)) look = ['ok', 't-good', 'Saved'];
         else if (busy) look = file.key === next ? ['spin', 'spin t-info', 'Saving'] : ['todo', 't-idle', 'Waiting'];
         else if (status.failed?.key === file.key) {
           const unsure = status.failed.code === 'timeout' || status.failed.code === 'connection';
