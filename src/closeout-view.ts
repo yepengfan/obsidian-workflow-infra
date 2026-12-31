@@ -89,7 +89,7 @@ const FAILURES = {
 async function startCloseout(App) {
   const root = document.documentElement, card = document.querySelector('#card'), live = document.querySelector('#live');
   const app = new App({ name:'Practice closeout', version:'1.0.0' }, { availableDisplayModes:['inline', 'fullscreen'] });
-  let data, status, busy = false, checking = true, opened = false, dismissed = false, said = '', limit = null, settle, checked = 0;
+  let data, status, busy = false, checking = true, opened = false, dismissed = false, disputing = false, said = '', limit = null, settle, checked = 0;
   const unfolded = new Set();
 
   // Host context: theme, style tokens, safe areas and size.
@@ -143,9 +143,20 @@ async function startCloseout(App) {
   }
   function table() {
     const { card:view } = data, column = view.domain === 'sd-blocks' ? 'Point' : view.domain === 'system-design' ? 'Objective' : 'Check';
-    return [view.result_line && el('p', null, inline(view.result_line, open)), view.results.length > 0 && el('table', null,
+    return [view.result_line && el('p', null, inline(view.result_line, open)), picking() && el('p', { class:'msg info' }, icon('part', 't-info'), 'Choose the check to dispute. The chat judges only that one again.'),
+      view.results.length > 0 && el('table', null,
       el('thead', null, el('tr', null, el('th', { scope:'col' }, column), el('th', { scope:'col', class:'res' }, 'Result'))),
-      el('tbody', null, view.results.map(row => el('tr', null, el('td', null, inline(row.name, open), row.note && el('span', { class:'note' }, inline(row.note, open))), el('td', { class:'res' }, verdict(row.result))))))];
+      el('tbody', null, view.results.flatMap(row => [el('tr', null, el('td', null, inline(row.name, open), row.mark && [' ', el('span', { class:'now' }, row.mark)], row.note && el('span', { class:'note' }, inline(row.note, open))), el('td', { class:'res' }, verdict(row.result))),
+        row.checks && el('tr', { class:'sub' }, el('td', { colspan:'2' }, checks(row)))]))),
+      view.notice && el('p', { class:'next' }, view.notice)];
+  }
+  const picking = () => disputing && !busy && status.state === 'ready' && !status.failed && !status.recorded;
+  /** Every fixed check of one point: what it asks, yes or no, and the evidence. */
+  function checks(row) {
+    return el('ul', { class:'checks', 'aria-label':'Checks of ' + row.name }, row.checks.map(check => el('li', null, icon(check.met ? 'ok' : 'no', check.met ? 't-good' : 't-bad'),
+      el('div', null, el('span', null, inline(check.text, open)), check.mark && [' ', el('span', { class:'now' }, check.mark)],
+        el('span', { class:'note' }, el('b', null, check.met ? 'Yes' : 'No'), ' · ', inline(check.evidence, open))),
+      picking() && button('dispute-' + row.id + '-' + check.id, el('span', null, 'Dispute', el('span', { class:'hidden' }, ' ' + check.text)), () => { disputing = false; tell(asks.dispute(row, check)); }, { kind:'small' }))));
   }
   function verdict(result) { const [name, tone, word] = RESULTS[result]; return el('span', null, icon(name, tone), word); }
   function criteria() {
@@ -227,6 +238,8 @@ async function startCloseout(App) {
   const asks = {
     reflection:() => 'Ask me one reflection question about ' + name() + ', then show the updated result card.' + ids(),
     changes:() => 'I want to change the result of ' + name() + ' before saving. Ask me what to change, then show the updated result card.' + ids(),
+    dispute:(row, check) => 'I dispute one check of ' + name() + ', point "' + row.name + '": "' + check.text + '". Ask me why if I have not said it. Then judge only this check again from my canvas and answers, and show the updated result card with the same date.'
+      + ' (item ' + data.card.item_id + ', attempt ' + data.card.attempt_id + ', point ' + row.id + ', check ' + check.id + ')',
     update:() => 'Update the result card of ' + name() + ': read the files again and make a new preview with the same attempt and date. Keep what is already saved.' + ids(),
     rejected:() => 'The judge did not accept my solution for ' + name() + ', and nothing was saved. Ask me for the failing case and go on with the same attempt.' + ids(),
     finish:() => 'Finish ' + name() + ' without saving anything.' + ids(),
@@ -283,6 +296,7 @@ async function startCloseout(App) {
     else if (status.state === 'expired' || status.state === 'outdated' || (status.failed && !status.failed.retry)) { add('main', 'Update the preview in chat', () => tell(asks.update()), { kind:'main' }); return list; }
     else if (buttons.save) add('main', status.failed ? 'Try again' : status.state === 'partial' ? 'Continue saving' : buttons.save, () => save(buttons.not_accepted ? 'accepted' : undefined), { kind:'main', off });
     if (status.failed || status.state === 'partial') { if (!busy && buttons.changes) add('changes', 'Request changes', () => tell(asks.changes()), { kind:'wide' }); if (!busy) return list; }
+    if (picking()) { add('undispute', 'Cancel dispute', () => { disputing = false; layout(); }, { kind:'wide' }); return list; }
     if (buttons.not_accepted) add('rejected', 'Not accepted', () => save('not_accepted'), { kind:'wide', off });
     if (buttons.show_solution && !opened) add('solution', 'Show best solution', () => {
       opened = true; layout(); announce('Best solution shown');
@@ -290,6 +304,7 @@ async function startCloseout(App) {
     }, { kind:'wide', off });
     if (buttons.reflection) add('reflection', 'Add a reflection', () => tell(asks.reflection()), { off });
     if (buttons.changes) add('changes', 'Request changes', () => tell(asks.changes()), { kind:buttons.reflection ? '' : 'wide', off });
+    if (buttons.dispute && unrecorded) add('dispute', 'Dispute a check', () => { disputing = true; layout(); card.querySelector('.checks button')?.focus(); announce('Choose the check to dispute'); }, { kind:'wide', off });
     if (buttons.finish) add('finish', 'Finish without saving', () => { dismissed = true; tell(asks.finish()); }, { kind:buttons.save ? 'wide' : 'main', off });
     return list;
   }

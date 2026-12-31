@@ -42,6 +42,12 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .res{white-space:nowrap;width:1%}
 .res span{display:inline-flex;align-items:center;gap:6px}
 .note{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.card .sub td{border-top:0;padding-top:0}
+.checks{list-style:none;display:grid;gap:10px;padding:10px 12px!important;background:var(--soft);border-radius:8px}
+.checks li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;align-items:start}
+.checks li:has(button){grid-template-columns:16px minmax(0,1fr) auto}
+.checks svg{margin-top:2.5px}.checks b{font-weight:600}
+.card button.small{padding:4px 10px;background:var(--bg)}
 .crit{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;color:var(--muted)}
 .crit li{position:relative;display:flex;gap:6px;align-items:flex-start}.crit svg{margin-top:2.5px}
 .dots{list-style:none;display:grid;gap:4px}

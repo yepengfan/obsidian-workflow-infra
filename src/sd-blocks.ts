@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { Block, BlockMap } from './block-map.js';
+import { checkAnswerSchema } from './check-scoring.js';
 import { textCanvas } from './design-canvas.js';
 import { PracticeError } from './errors.js';
-import { coverageTable, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
+import { coverageTable, type ExaminedAnswer, examinedResultSchema, examinedRotation, examinedRounds, type ExaminedResult, matchesTargets, renderExamined } from './examined-results.js';
 import { practiceDomains } from './practice-domains.js';
 import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import type { HistoryEntry } from './srs/history.js';
@@ -16,8 +17,17 @@ import type { HistoryEntry } from './srs/history.js';
 const ITEM_PREFIX = 'sdb-';
 const HEADING = 'Points';
 
-export const blockPointResultSchema = examinedResultSchema(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(64));
-export type BlockPointResult = z.infer<typeof blockPointResultSchema>;
+const pointIdSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(64);
+/**
+ * One examined point as the coach sends it: `result` and `evidence`, or `checks`
+ * for a point whose checks were fixed when the round started. `scoreRound`
+ * decides which one it needs, so that its error can name what to correct.
+ */
+export const submittedPointSchema = examinedResultSchema(pointIdSchema).partial({ result: true, evidence: true })
+  .extend({ checks: z.array(checkAnswerSchema).min(1).max(20).optional() });
+export type SubmittedPoint = z.infer<typeof submittedPointSchema>;
+/** One examined point as it is judged and recorded. */
+export type BlockPointResult = ExaminedAnswer;
 
 export const blockItemId = (block: string) => ITEM_PREFIX + block;
 
@@ -34,7 +44,7 @@ export function checkPoints(block: Block, points: readonly BlockPointResult[] | 
   if (!matchesTargets(block.points, points)) throw new PracticeError('block_points_mismatch');
 }
 
-/** `points_answered`, when the module judges it, must be met exactly when every examined point was mastered. */
+/** `points_answered`, when the module judges it and no fixed check decides it, must be met exactly when every examined point was mastered. */
 export function checkPointsAnswered(criteria: readonly { id: string; met: boolean }[], points: readonly BlockPointResult[]) {
   const answered = criteria.find(criterion => criterion.id === 'points_answered');
   if (answered && answered.met !== points.every(point => point.result === 'mastered')) throw new PracticeError('points_answered_mismatch');
@@ -51,10 +61,22 @@ export interface PointRotation {
   last_examined: string | null;
 }
 
-/** The block's points in the order the next review should examine them; see `examinedRotation`. */
+/** The one point a passed latest round left partial. Only a round scored by fixed checks can pass that way. */
+function passedPartial(history: readonly HistoryEntry[]) {
+  if (!history.at(-1)?.passed) return undefined;
+  const partial = examinedRounds(HEADING, history).at(-1)!.answers.filter(answer => answer.result === 'partial');
+  return partial.length === 1 ? partial[0]!.id : undefined;
+}
+
+/**
+ * The block's points in the order the next review should examine them; see
+ * `examinedRotation`. The point a passed latest round left partial comes
+ * first, even before points never examined.
+ */
 export function pointRotation(block: Block, history: readonly HistoryEntry[]): PointRotation[] {
-  return examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
+  const first = passedPartial(history), rows = examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
     ({ id: target.id, text: target.text, examined: count, last_result, last_examined: last_date }));
+  return [...rows.filter(row => row.id === first), ...rows.filter(row => row.id !== first)];
 }
 
 /**
@@ -77,11 +99,15 @@ export const blockTemplateSchema = z.strictObject({
   scenario: z.string().trim().min(1).max(1500).refine(value =>
     !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value.replaceAll('\n', '')) && !value.includes('%%') && !value.includes('```'),
   'Use plain text without control characters, %% or code fences'),
+  points: z.array(pointIdSchema).min(1).max(8).refine(ids => new Set(ids).size === ids.length, 'Name each point once').optional(),
 });
+export const blockChecksSchema = z.strictObject({ block: slugSchema, attempt_id: attemptIdSchema, canvas_unavailable: z.boolean().default(false) });
 
-/** An unsaved canvas for one block review, showing its scenario. Each attempt has its own file. */
+/** Each attempt has its own review canvas. */
+export const reviewCanvasPath = (block: string, attemptId: string, day: string) => `${practiceDomains['sd-blocks'].root}Reviews/${block}/${day}-${attemptId}.excalidraw.md`;
+
+/** An unsaved canvas for one block review, showing its scenario. */
 export function blockReviewCanvas(block: Block, input: z.infer<typeof blockTemplateSchema>, day: string) {
   const { attempt_id, scenario } = blockTemplateSchema.parse(input);
-  const path = `${practiceDomains['sd-blocks'].root}Reviews/${block.id}/${day}-${attempt_id}.excalidraw.md`;
-  return { saved: false, canvas: { path, drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template') } };
+  return { saved: false, canvas: { path: reviewCanvasPath(block.id, attempt_id, day), drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template') } };
 }

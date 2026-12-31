@@ -1,9 +1,9 @@
 import type { DeepDiveResult } from './deep-dives.js';
 import type { ConceptObservation } from './design-profile.js';
-import type { CoverageTable } from './examined-results.js';
-import type { CriterionResult } from './srs/criteria.js';
+import type { CoverageTable, ExaminedAnswer, ExaminedResult } from './examined-results.js';
+import type { CriterionResult, PassCriterion } from './srs/criteria.js';
 import type { PracticeDomain } from './practice-domains.js';
-import type { BlockPointResult } from './sd-blocks.js';
+import type { SubmittedPoint } from './sd-blocks.js';
 import type { HistoryEntry } from './srs/history.js';
 import type { PullForwardResult } from './srs/review-items.js';
 
@@ -23,6 +23,12 @@ export interface PracticeModule {
   review?(itemId: string, body: string): Promise<Record<string, unknown>>;
   /** Refuses an item id the module cannot review, before the item is created. */
   add?(itemId: string): Promise<void>;
+  /**
+   * Works out the results the module decides itself, before the attempt is
+   * judged. Everything that is judged, shown and recorded comes from what it
+   * returns. `declared` reads the module's pass criteria. A module without this hook takes no `points`.
+   */
+  score?(itemId: string, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>): Promise<ScoredAttempt>;
   /**
    * Checks a new attempt's module fields, such as SD Blocks `points` or the
    * System Design `problem` and `deep_dives`, before any write. Returns a history section
@@ -62,10 +68,39 @@ export interface SavedRounds {
   readonly problem?: string;
 }
 
-/** The attempt fields a module hook judges. */
-export interface ModuleAttempt {
+/** The attempt fields a `score` hook may decide, as the coach sent them. */
+export interface SubmittedAttempt {
+  readonly attempt_id: string;
   readonly criteria: readonly CriterionResult[];
-  readonly points?: readonly BlockPointResult[];
+  readonly points?: readonly SubmittedPoint[];
+}
+
+/** One judged target. `checks` are the fixed checks that decided it, if any did. */
+export interface ScoredTarget {
+  readonly id: string;
+  readonly result: ExaminedResult;
+  readonly checks?: readonly { readonly id: string; readonly text: string; readonly met: boolean; readonly evidence: string }[];
+}
+
+/** What a module worked out itself about an attempt. It is shown before saving and never recorded. */
+export interface Scoring {
+  /** Every judged target of a round that fixed checks score; empty for any other round. */
+  readonly targets: readonly ScoredTarget[];
+  /** The criteria the module decided, with their text for the closing message. */
+  readonly criteria: Readonly<Record<string, string>>;
+  /** Why some targets were judged without their fixed checks. It repeats no check. */
+  readonly notice?: string;
+}
+
+/** An attempt's fields as they are judged and recorded. */
+export interface ScoredAttempt {
+  readonly criteria: readonly CriterionResult[];
+  readonly points: readonly ExaminedAnswer[] | undefined;
+  readonly scoring?: Scoring;
+}
+
+/** The attempt fields a module hook judges, after its `score` hook. */
+export interface ModuleAttempt extends ScoredAttempt {
   /** The problem of the block map the attempt solved. */
   readonly problem?: string;
   /** The problem's own deep dives the attempt asked. */
@@ -83,6 +118,8 @@ export interface ModuleAttempt {
 /** Narrow read access a module may use, built by the service for one request. */
 export interface PracticeModulePorts {
   read(path: string): Promise<{ text: string }>;
+  /** A note's text, or undefined when it certainly does not exist. A failed read throws. */
+  optional(path: string): Promise<string | undefined>;
   /** Vault paths of the notes directly inside a folder, or starting with a name prefix. */
   notesIn(prefix: string): Promise<readonly string[]>;
   /** The domain's rows in the active review index. */

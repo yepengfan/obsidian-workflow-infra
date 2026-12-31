@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { addReviewSchema, recordReviewSchema, revisionSchema } from './practice.js';
-import { attemptIdSchema } from './practice-schema.js';
+import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import { criterionIdSchema } from './srs/criteria.js';
 
 const path = z.string().max(1024);
@@ -8,7 +8,8 @@ const line = (max: number) => z.string().trim().min(1).max(max);
 
 /** The parts of the closing message the agent writes. The server adds the heading, date, criteria marks and files itself. */
 const closingMessageSchema = z.strictObject({
-  results: z.array(z.strictObject({ name: line(200), result: z.enum(['mastered', 'partial', 'weak', 'not_assessed']), note: line(500).optional() })).max(20).default([]),
+  // `id` and an open `result` belong to a round scored by fixed checks, where the server fills in the result.
+  results: z.array(z.strictObject({ id: slugSchema.optional(), name: line(200), result: z.enum(['mastered', 'partial', 'weak', 'not_assessed']).optional(), note: line(500).optional() })).max(20).default([]),
   result_line: line(1000).optional(),
   criteria: z.array(z.strictObject({ id: criterionIdSchema, text: line(300) })).max(20).default([]),
   fix_next_time: z.array(line(500)).max(10).default([]),
@@ -28,6 +29,8 @@ export const closeoutPreviewSchema = (characters: number) => z.strictObject({
   canvas_unavailable: z.boolean().default(false),
   notes: z.array(closeoutNoteSchema(characters)).max(8).default([]),
   verdict: z.enum(['accepted', 'awaiting', 'no_judge']).optional(),
+  /** The one check the learner disputed since the last preview of this attempt. */
+  appeal: z.strictObject({ point: slugSchema, check: z.string().max(8) }).optional(),
   primer: z.boolean().default(false),
   continues: z.boolean().default(false),
   message: closingMessageSchema,

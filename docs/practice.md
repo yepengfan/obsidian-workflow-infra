@@ -144,7 +144,8 @@ practice write tools.
 | `practice_design_preflight` | Return a problem's blocks with their SD Blocks reviews and gaps; see [Pre-problem check and roadmap](#pre-problem-check-and-roadmap). |
 | `practice_design_template` | Draft unsaved session progress, Excalidraw files and native `canvas.drawing` data for a new System Design topic. |
 | `practice_design_canvas` | Read the exact selected session or block review canvas as native drawing data, with its source revision; supports plain JSON and legacy compressed-json without saving. |
-| `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. |
+| `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. With `points` it first locks them and their checks; see [Fixed checks](#fixed-checks). |
+| `practice_block_checks` | Return the locked checks of an SD Blocks attempt for judging, after the learner has submitted; read-only. |
 | `practice_add_review` | Create an unstarted review object without overwriting an existing one. |
 | `practice_record_review` | Append an ended attempt/reflection and calculate scheduling deterministically. |
 | `practice_confirm_verdict` | Prepare the full record of an Algorithm attempt before its closing message in the text flow; read-only. |
@@ -157,7 +158,7 @@ practice write tools.
 | `practice_create_note` | Create an approved practice data Markdown file if absent. |
 | `practice_update_note` | Apply selected unique text-anchor edits with an expected revision. |
 
-Write tools and `practice_confirm_verdict` are absent from the catalog while writes are disabled.
+Write tools, `practice_confirm_verdict` and `practice_block_checks` are absent from the catalog while writes are disabled.
 Every write requires both the resource-bound read and write scopes and owners
 group membership. Tool annotations request careful host handling but are not
 proof of human approval. The workflow requires showing the intended change and
@@ -336,6 +337,10 @@ one click saves everything. The card is the default, and the text flow is the fa
   new preview, which keeps what is already saved.
 - **Result.** If the result or next review date would differ from what the learner confirmed,
   nothing is recorded. Coverage appears only after the save, never in the preview.
+- **Dispute a check.** A round with [fixed checks](#fixed-checks) lists every check of its points.
+  The button asks the chat to judge one of them again. The new preview keeps the attempt and its
+  date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check
+  or the date differs. Without `appeal`, every check that differs from the previous preview is marked.
 - **After the save** the stored preview keeps a receipt without its content. A preview that is
   never saved stays there, as the runtime role cannot delete.
 
@@ -526,13 +531,14 @@ error with its line in the availability report. Other domains are unaffected.
   `domain: sd-blocks` returns `blocks`, every block in map order with its item
   state or `item: null`, using the index and reading only items it does not hold.
 - Every SD Blocks attempt carries `points`: one `{id, result, evidence}` per
-  examined point, at most 8, with `result` `mastered`, `partial` or `weak`. An
+  examined point, at most 8, with `result` `mastered`, `partial` or `weak`. A
+  point with [fixed checks](#fixed-checks) carries `{id, checks}` instead. An
   attempt examines two or three points, however many the block has. They must be
   points of the item's block, once each (`block_points_required`,
   `block_points_mismatch`), checked before any write. They are stored in the
   history entry as a `#### Points` section after the criteria. When the module
   judges `points_answered`, it must be met exactly when every examined point is
-  `mastered` (`points_answered_mismatch`). Other modules refuse `points`. A
+  `mastered` (`points_answered_mismatch`), unless fixed checks decide it. Other modules refuse `points`. A
   retried attempt that is already recorded is returned without these checks,
   so a later edit of the map cannot make its retry fail.
 - `practice_review` returns the block's points in rotation order: never
@@ -542,7 +548,8 @@ error with its line in the availability report. Other domains are unaffected.
   once missed is not pushed back; `examined` still counts every round. Recency
   follows the order of the history entries, and ties keep the map's order.
   Points are read only from each entry's own Points section, before any learner
-  text.
+  text. One exception comes before all of these: when the latest round passed with
+  one `partial` point, that point is first.
 - The consumer sets `placement_interval: 14`, so a block whose learner chose
   **Test me now** in triage starts at stage 4 when that placement review passes.
 - Review canvases are written only to
@@ -552,6 +559,50 @@ error with its line in the availability report. Other domains are unaffected.
   breakdowns are read-only. They are readable while System Design is usable;
   while it is off, SD Blocks can still read `Blocks.md` and every note the map
   links, and nothing else under System Design.
+
+### Fixed checks
+
+`Learning/Practice/System-Design/Block Checks.md` can hold fixed yes/no checks for
+the points of `Blocks.md`. The learner maintains it and the server reads it live. Without
+the file, or for a round opened without `points`, everything above applies unchanged.
+
+```markdown
+## parcel-lockers / expired-pickup-code
+needs: a courier and a customer who both use codes
+- c1: States that a new pickup code makes the old one invalid
+- c2: Shows where the expiry time is stored
+advice:
+- Mention clock differences
+source: invented example
+```
+
+Only the `c` lines decide a result. A section needs at least one, or `checks: none`. An
+error affects its own point only: that point is judged without checks, and the result says
+so by line number, never with the text of the file. An unreadable file does the same for
+every point. `src/block-checks.ts` owns the format.
+
+- **Lock.** `practice_block_template` with `points` stores the examined points and their
+  checks once per attempt under `Learning/Practice/.canvas-reviews/rounds/`, so a later
+  edit of the file cannot reach a round in progress. It returns `locked` and nothing about the
+  checks, not even whether there are any. Other points for the same attempt are refused with
+  `round_points_locked`. The lock holds no answer and stays, as the runtime role cannot delete.
+- **Judge.** `practice_block_checks` returns the checks only when a reviewed canvas of the
+  attempt is staged (`answer_not_submitted`), or the client says that the canvas could not be
+  stored. Each check then gets `{id, result: yes | no, evidence}`. Missing, unknown and
+  repeated checks, empty evidence, and the client's own result for a checked point are refused
+  together, by id (`block_judgment_invalid`).
+- **Score.** The server alone computes the result (`src/check-scoring.ts`): all yes is
+  `mastered`, some `partial`, none `weak`. When at least one examined point has checks, it
+  also computes `points_answered`: met when every point is mastered, or exactly one is partial
+  and all the others, at least one, are mastered. The card, the text flow,
+  `practice_finish_round` and `practice_record_review` share this path.
+- **Record.** The history entry keeps its format. A checked point's evidence there is only a
+  count, such as `2 of 3 fixed checks met`. Check texts and evidence appear in the closing
+  message and card, and never in a note, a log or a result before judging.
+
+The lock and the staged canvas are guards, not proof. The server cannot tell whether a
+staged canvas is the final answer, whether a judgment is true, or whether a client read the
+file through the general note tools. `practice_read_note` refuses it (`block_checks_private`).
 
 ## Activation procedure
 

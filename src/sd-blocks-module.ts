@@ -1,18 +1,23 @@
 import type { z } from 'zod';
+import { loadBlockChecks } from './block-checks.js';
 import type { BlockMap } from './block-map.js';
+import { lockNotice, lockPoints, scoreRound } from './check-scoring.js';
 import { BLOCK_MAP, practiceDomains } from './practice-domains.js';
-import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds } from './practice-module.js';
+import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, SubmittedAttempt } from './practice-module.js';
 import { REVIEW_ITEMS_PREFIX } from './practice-schema.js';
-import { blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage, pointRotation,
-  renderPoints } from './sd-blocks.js';
+import type { RoundLocks } from './round-locks.js';
+import { type blockChecksSchema, blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage,
+  pointRotation, renderPoints, reviewCanvasPath } from './sd-blocks.js';
 import { PracticeError } from './errors.js';
+import type { PassCriterion } from './srs/criteria.js';
 import { parseHistory } from './srs/history.js';
 
 const ROOT = practiceDomains['sd-blocks'].root;
 
-/** SD Blocks behind the practice module contract: the block map, point results and review canvases. */
+/** SD Blocks behind the practice module contract: the block map, fixed checks, point results and review canvases. */
 export class SdBlocksModule implements PracticeModule {
-  constructor(private readonly ports: PracticeModulePorts, private readonly blockMap: () => Promise<BlockMap>) {}
+  constructor(private readonly ports: PracticeModulePorts, private readonly blockMap: () => Promise<BlockMap>,
+    private readonly locks: { readonly store: RoundLocks; readonly canLock: boolean }) {}
 
   /** Each block's item state. Items missing from the active index, archived or newly added, are read from their notes. */
   private async items() {
@@ -45,10 +50,14 @@ export class SdBlocksModule implements PracticeModule {
 
   async add(itemId: string) { itemBlock(await this.blockMap(), itemId); }
 
+  async score(itemId: string, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>) {
+    return scoreRound(await this.locks.store.load(itemId, attempt.attempt_id), attempt, declared);
+  }
+
   async attempt(itemId: string, attempt: ModuleAttempt) {
     if (attempt.problem !== undefined || attempt.deep_dives !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
     checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
-    checkPointsAnswered(attempt.criteria, attempt.points!);
+    if (!attempt.scoring?.targets.length) checkPointsAnswered(attempt.criteria, attempt.points!);
     return renderPoints(attempt.points!);
   }
 
@@ -64,8 +73,43 @@ export class SdBlocksModule implements PracticeModule {
 
   canvas(path: string) { return path.startsWith(ROOT + 'Reviews/') && path.endsWith('.excalidraw.md'); }
 
-  /** An unsaved canvas for one review of a block of the map. */
+  /**
+   * An unsaved canvas for one review of a block of the map. With `points` it
+   * first fixes them and their checks for the attempt. `locked` says only that:
+   * the learner can read this result, so it is the same with and without checks.
+   */
   async template(input: z.infer<typeof blockTemplateSchema>) {
-    return blockReviewCanvas(itemBlock(await this.blockMap(), blockItemId(input.block)), input, this.ports.today());
+    const block = itemBlock(await this.blockMap(), blockItemId(input.block)), today = this.ports.today();
+    if (!input.points) return blockReviewCanvas(block, input, today);
+    if (input.points.some(id => !block.points.some(point => point.id === id))) throw new PracticeError('block_points_mismatch');
+    if (!this.locks.canLock) return { ...blockReviewCanvas(block, input, today), locked: false };
+    const lock = await this.lock(blockItemId(block.id), block.id, input.attempt_id, input.points, today);
+    return { ...blockReviewCanvas(block, input, lock.day), locked: true };
+  }
+
+  private async lock(itemId: string, block: string, attemptId: string, points: readonly string[], day: string) {
+    const lock = await this.locks.store.load(itemId, attemptId) ?? await this.locks.store.create({ version: 1, item_id: itemId, attempt_id: attemptId, day,
+      ...lockPoints(block, points, await loadBlockChecks(this.ports, this.ports.signal)) });
+    const fixed = new Set(lock.points.map(point => point.id));
+    if (fixed.size !== points.length || points.some(id => !fixed.has(id))) {
+      throw new PracticeError('round_points_locked', undefined, 'This attempt already started with other points. Open it again with the same points, or start a new attempt with a new attempt_id.');
+    }
+    return lock;
+  }
+
+  /**
+   * The locked points with their checks, for judging. `submitted` tells whether
+   * a reviewed drawing is stored for the attempt's canvas.
+   */
+  async checks({ block, attempt_id, canvas_unavailable }: z.infer<typeof blockChecksSchema>, submitted: (path: string) => Promise<boolean>) {
+    const lock = await this.locks.store.load(blockItemId(block), attempt_id);
+    if (!lock) return { block, attempt_id, locked: false, points: [] };
+    if (!canvas_unavailable && !await submitted(reviewCanvasPath(block, attempt_id, lock.day))) {
+      throw new PracticeError('answer_not_submitted', undefined, 'The server holds no reviewed canvas of this attempt. Call this only after the learner has submitted the answer with Review canvas. Set canvas_unavailable only when they have submitted it and the canvas could not be stored.');
+    }
+    const notice = lockNotice(lock);
+    return { block, attempt_id, locked: true, points: lock.points.map(({ id, needs, checks }) => ({ id, ...(needs ? { needs } : {}), checks })),
+      advice: Object.fromEntries(lock.points.flatMap(({ id, advice }) => advice.length ? [[id, advice]] : [])),
+      ...(notice ? { notice, file_errors: lock.problem!.errors } : {}) };
   }
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import { buildCard, checkMessage, type CheckedRound, type CloseoutFile, closingMarkdown, noteLabel, savedFeedback } from './closeout-card.js';
+import { buildCard, checkMessage, type CheckedRound, type CloseoutFile, closingMarkdown, markChanges, noteLabel, savedFeedback } from './closeout-card.js';
 import { CloseoutDrafts, type Draft, type DraftStep, type StoredDraft } from './closeout-drafts.js';
 import type { CloseoutInput, CloseoutNote, commitSchema } from './closeout-schema.js';
 import { OperationError, PracticeError } from './errors.js';
@@ -70,7 +70,7 @@ export class Closeout {
       }
     }
     // Compose every version now, so one that cannot be saved is refused before the learner sees it.
-    const card = buildCard(input, round, cardFiles), { best_solution } = card;
+    const card = markChanges(buildCard(input, round, cardFiles), prior?.draft.content?.card, input.appeal), { best_solution } = card;
     if (attempt) for (const view of ['shown', 'not_viewed', 'after_save'] as const) savedFeedback(input, view);
     const draft: Draft = { version: 1, preview_id: CloseoutDrafts.newId(key), ...(best_solution?.show === 'on_request' ? { solution_preview_id: CloseoutDrafts.newId(key) } : {}),
       created_at: this.now(), item_id: topic.id, attempt_id: attemptId, graded: attempt !== undefined && !round.archived, steps, state: { done },
@@ -208,6 +208,7 @@ export class Closeout {
     if (!round.recorded) return round;
     // The card repeats what was recorded, not what this call says.
     const result = await this.rounds.roundResult(topic.id, attempt.attempt_id);
+    if (result && round.scored.scoring?.targets.length && result.passed !== round.passed) throw refuse('attempt_already_recorded', 'The round is already recorded with another result, so its checks cannot change any more. Send them as they were saved.');
     return { ...round, passed: result?.passed ?? round.passed };
   }
 
