@@ -257,7 +257,8 @@ async function startCloseout(App) {
   const recordedOn = () => status.result && data.card.heading !== 'learned' && el('p', { class:'next' }, 'Recorded as round ' + status.result.round + ' on ' + day(status.result.completed_on) + '.');
   /** Whether the chat can go on from a saved card without the full button. */
   const passedOn = () => status.state === 'saved' && !busy && delivery !== 'failed';
-  const again = kind => button('main', delivery && passedOn() ? 'Send again' : 'Continue in chat', () => tell(doneMessage()), { kind });
+  /** Inactive while the chat still has to answer, so one click cannot send the message twice; it stays in place for the focus. */
+  const again = kind => button('main', delivery && passedOn() ? 'Send again' : 'Continue in chat', () => tell(doneMessage()), { kind, off:delivery === 'sending' });
   function banner() {
     const { card:view } = data, count = status.saved.length + ' of ' + view.files.length + ' saved. ';
     if (dismissed) return message('info', 'none', 'Finished without saving.', 'The next review stays as it is.');
