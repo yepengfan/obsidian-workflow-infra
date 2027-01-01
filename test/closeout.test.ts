@@ -349,3 +349,51 @@ describe('closeout rules', () => {
     expect(env.item(blockItem).body).toContain('#### My reflection\n\nMy own **words**, kept.\n');
   });
 });
+
+describe('review progress after the save', () => {
+  const module = 'system/modules/practice-review/module.md', steps = [1, 3, 7, 14, 30];
+  const note = (status: string, stage: number, next: string | null) => `---\nid: ${blockItem}\ndomain: sd-blocks\ntitle: Parcel Lockers\nstatus: ${status}\nprompt: p\nreview_count: 1\nstage: ${stage}\nlast_review: 2026-10-01\nnext_review: ${next}\nattempt_ids: [earlier]\n---\n## Practice history\n\n\n### 2026-10-01 \u00b7 Round 1\n\n**independent** \u00b7 Next review 2026-11-20\n`;
+  const saved = async (env: ReturnType<typeof setup>, input: CloseoutInput) => { const { preview_id } = await env.preview(input); await env.saveAll(preview_id); return env.status(preview_id); };
+
+  it.each<[string, number | null, string[], object, { stage: number; retry?: boolean; placed?: boolean; archived?: boolean }]>([
+    ['a first pass', null, [], {}, { stage: 1 }],
+    ['an early pass, which counts like any other', 2, [], {}, { stage: 3 }],
+    ['a fail that steps back', 4, ['points_answered'], {}, { stage: 3, retry: true }],
+    ['a fail that stays before the first step', null, ['points_answered'], {}, { stage: 0, retry: true }],
+    ['a passed placement', null, [], { placement: true }, { stage: 4, placed: true }],
+    ['a pass that archives the item', 5, [], {}, { stage: 5, archived: true }],
+  ])('tells the step after %s', async (_name, stage, unmet, attempt, expected) => {
+    const env = setup(); if (stage !== null) env.store.set(itemPath(blockItem), note('active', stage, '2026-11-20'));
+    const status = await saved(env, blockRound(await env.stage(reviewCanvas), unmet, { attempt }));
+    expect(status).toMatchObject({ state: 'saved', result: { stage: expected.stage } });
+    expect(status.progress).toEqual({ steps, archived: false, retry: false, placed: false, ...expected });
+  });
+
+  it('tells it without a result for an item that was archived already, and for a round that is not graded', async () => {
+    const archived = setup(); archived.store.set(itemPath(blockItem), note('archived', 5, null));
+    const extra = await saved(archived, blockRound(await archived.stage(reviewCanvas)));
+    expect(extra).toMatchObject({ state: 'saved', recorded: false, progress: { stage: 5, archived: true } }); expect(extra).not.toHaveProperty('result');
+    const ungraded = setup(); ungraded.store.set(itemPath(blockItem), note('active', 2, '2026-11-20'));
+    expect(await saved(ungraded, ungradedRound(await ungraded.stage(reviewCanvas)))).toMatchObject({ state: 'saved', progress: { stage: 2, retry: false } });
+    const unknown = setup();
+    expect(await saved(unknown, ungradedRound(await unknown.stage(reviewCanvas)))).not.toHaveProperty('progress');
+  });
+
+  it('takes the steps from the schedule as it is now, and never shows them before the save', async () => {
+    const env = setup(), { preview_id, ...preview } = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    expect(preview.status).not.toHaveProperty('progress'); expect(await env.status(preview_id)).not.toHaveProperty('progress');
+    expect(await env.commit(preview_id)).not.toHaveProperty('progress');
+    await env.saveAll(preview_id);
+    env.store.set(module, env.store.text(module)!.replace('intervals: [1, 3, 7, 14, 30]', 'intervals: [2, 5, 14]'));
+    expect(await env.status(preview_id)).toMatchObject({ progress: { steps: [2, 5, 14], stage: 1 } });
+  });
+
+  it.each([['fails', (): Promise<never> => Promise.reject(new NoteError('note_unavailable'))], ['never answers', () => new Promise<never>(() => {})]])('keeps the saved result when reading the schedule %s', async (_name, failure) => {
+    const env = setup(), { preview_id } = await env.preview(blockRound(await env.stage(reviewCanvas)));
+    await env.saveAll(preview_id);
+    const read = env.store.read.bind(env.store);
+    env.store.read = (key, ...rest) => key.endsWith(module) ? failure() : read(key, ...rest);
+    const status = await env.status(preview_id);
+    expect(status).toMatchObject({ state: 'saved', result: { round: 1, coverage: { status: 'ready' } } }); expect(status).not.toHaveProperty('progress');
+  });
+});

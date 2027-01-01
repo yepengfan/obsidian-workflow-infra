@@ -5,7 +5,7 @@ import { parseFrontmatter } from './frontmatter.js';
 import { PracticeWorkflow } from './practice-workflow.js';
 import { ReviewItems, serializeNote as serialize, type RoundOutcome } from './srs/review-items.js';
 import { criterionResultSchema, judge } from './srs/criteria.js';
-import { calendarDay } from './srs/schedule.js';
+import { calendarDay, reviewProgress } from './srs/schedule.js';
 import type { Settings } from './config.js';
 import { NoteError } from './paths.js';
 import type { NoteStore, NoteWriter } from './note-store.js';
@@ -53,8 +53,8 @@ export const designPreflightSchema = z.strictObject({ problem: slugSchema.option
   .refine(input => (input.problem === undefined) !== (input.breakdown === undefined), 'Provide either problem or breakdown');
 /** The session key of an attempt recorded by a standalone review rather than finished from a session note. */
 const STANDALONE_SESSION = 'standalone';
-/** How long a confirmed save may wait for its coverage, within the request's own deadline. */
-const COVERAGE_BUDGET_MS = 1500;
+/** How long a confirmed save may wait for what it only shows, within the request's own deadline. */
+const EXTRA_BUDGET_MS = 1500;
 
 const drawingDigest = (drawing: object) => createHash('sha256').update(JSON.stringify(drawing)).digest('hex');
 
@@ -213,23 +213,36 @@ export class Practice {
   private notice(scored?: ScoredAttempt) { return scored?.scoring?.notice ? { scoring_notice: scored.scoring.notice } : {}; }
   /**
    * What the saved rounds of an item have examined, for the result of a
-   * confirmed save. The save stands even when this cannot be worked out or
-   * takes too long, so a failure is reported in the field and never thrown.
+   * confirmed save. A failure is reported in the field and never thrown.
    */
   private async coverage(domain: PracticeDomain, id: string, attemptId: string) {
     const module = this.modules[domain];
     if (!module?.coverage) return {};
+    const tables = await this.afterSave(async () => module.coverage!(id, await this.savedRounds(id, attemptId)));
+    return { coverage: 'value' in tables ? { status: 'ready' as const, tables: tables.value } : { status: 'unavailable' as const, reason: tables.reason } };
+  }
+
+  /** Where the item stands on the live schedule after a save; null when it has no saved round or this cannot be worked out. */
+  async reviewProgress(id: string) {
+    const progress = await this.afterSave(async () => {
+      const [note, { schedule }] = await Promise.all([this.existingItem(id), this.workflows.config()]);
+      return note && reviewProgress(note.item, parseHistory(note.body), schedule);
+    });
+    return 'value' in progress ? progress.value : null;
+  }
+
+  /**
+   * Works out something a confirmed save only shows. The save stands even when
+   * this fails or takes too long, so the answer is then a reason, never an error.
+   */
+  private async afterSave<Value>(work: () => Promise<Value>): Promise<{ value: Value } | { reason: string }> {
     let expire = () => {};
     const expired = new Promise<never>((_, reject) => { expire = () => reject(new PracticeError('timeout')); });
-    const timer = setTimeout(expire, COVERAGE_BUDGET_MS);
+    const timer = setTimeout(expire, EXTRA_BUDGET_MS);
     this.signal.addEventListener('abort', expire, { once: true });
     if (this.signal.aborted) expire();
-    try {
-      const tables = await Promise.race([expired, this.savedRounds(id, attemptId).then(saved => module.coverage!(id, saved))]);
-      return { coverage: { status: 'ready' as const, tables } };
-    } catch (error) {
-      const reason = this.signal.aborted ? 'timeout' : error instanceof OperationError ? error.code : 'note_unavailable';
-      return { coverage: { status: 'unavailable' as const, reason } };
+    try { return { value: await Promise.race([expired, work()]) }; } catch (error) {
+      return { reason: this.signal.aborted ? 'timeout' : error instanceof OperationError ? error.code : 'note_unavailable' };
     } finally {
       clearTimeout(timer);
       this.signal.removeEventListener('abort', expire);

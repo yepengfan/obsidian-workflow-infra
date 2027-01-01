@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { judge } from '../src/srs/criteria.js';
 import { parseHistory, renderEntry } from '../src/srs/history.js';
-import { calendarDay, nextSchedule, type ScheduleConfig } from '../src/srs/schedule.js';
+import { calendarDay, nextSchedule, reviewProgress, type ScheduleConfig } from '../src/srs/schedule.js';
 
 const rule: ScheduleConfig = { intervals: [1, 3, 7, 14, 30, 60], stepBack: 1, retryDays: 1, archiveAfterFinal: true };
 const item = { stage: 0, review_count: 0, last_review: null as string | null };
@@ -50,6 +50,30 @@ describe('the global schedule rule', () => {
     expect(nextSchedule(item, false, '2026-11-14', rule, 4)).toEqual({ stage: 0, next_review: '2026-11-15', last_review: '2026-11-14', review_count: 1, status: 'active' });
     expect(() => nextSchedule({ ...item, review_count: 1, last_review: '2026-11-13' }, true, '2026-11-14', rule, 4)).toThrow('placement_requires_first_attempt');
     for (const stage of [0, 7, 1.5]) expect(() => nextSchedule(item, true, '2026-11-14', rule, stage)).toThrow('invalid_placement_stage');
+  });
+
+  it.each([
+    { name: 'a pass waits at its step', item: { stage: 3, review_count: 3 }, rounds: [true, true, true], at: {} },
+    { name: 'a fail is to be repeated, whatever it stepped back from', item: { stage: 2, review_count: 4 }, rounds: [true, true, true, false], at: { retry: true } },
+    { name: 'a fail at the start stays before the first step', item: { stage: 0, review_count: 1 }, rounds: [false], at: { retry: true } },
+    { name: 'an archived item has nothing to repeat', item: { stage: 6, review_count: 1, status: 'archived' as const }, rounds: [false], at: { archived: true } },
+  ])('says where an item stands: $name', ({ item, rounds, at }) => {
+    expect(reviewProgress({ status: 'active', ...item }, rounds.map(passed => ({ passed, placement: false })), rule))
+      .toEqual({ steps: [1, 3, 7, 14, 30, 60], stage: item.stage, archived: false, retry: false, placed: false, ...at });
+  });
+
+  it('tells skipped steps from passed ones only while the placement is the latest round', () => {
+    const placement = { passed: true, placement: true }, active = { status: 'active' as const, stage: 4 };
+    expect(reviewProgress({ ...active, review_count: 1 }, [placement], rule)).toMatchObject({ stage: 4, placed: true });
+    expect(reviewProgress({ ...active, review_count: 2, stage: 5 }, [placement, { passed: true, placement: false }], rule)).toMatchObject({ stage: 5, placed: false });
+    expect(reviewProgress({ ...active, review_count: 1, stage: 0 }, [{ passed: false, placement: true }], rule)).toMatchObject({ stage: 0, placed: false, retry: true });
+  });
+
+  it('shows no place on the steps without a round, with an unreadable history or for a stage the schedule no longer has', () => {
+    const round = { passed: true, placement: false }, active = { status: 'active' as const, stage: 1, review_count: 1 };
+    expect(reviewProgress({ ...active, stage: 0, review_count: 0 }, [], rule)).toBeNull();
+    expect(reviewProgress({ ...active, review_count: 2 }, [round], rule)).toBeNull();
+    expect(reviewProgress({ ...active, stage: 7 }, [round], rule)).toBeNull();
   });
 
   it('refuses an earlier date than the last review and a stage above the top', () => {

@@ -7,7 +7,7 @@ const ICONS = {
   ok:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8','m5.4 8.2 1.8 1.8 3.4-3.8'], no:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8','m6 6 4 4m0-4-4 4'],
   part:['M8 2.2 14.3 13H1.7z','M8 6.5v3M8 11.2v.1'], wait:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8','M8 4.8V8l2.2 1.4'],
   none:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8','M5.4 8h5.2'], file:['M4 1.8h5L12.5 5v9.2H4z','M9 1.8V5h3.5'],
-  spin:['M8 1.8A6.2 6.2 0 1 1 1.8 8'], todo:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8'], book:['M2.5 3h4L8 4.2 9.5 3h4v9.5h-4L8 13.7l-1.5-1.2h-4z','M8 4.2v9.5'],
+  spin:['M8 1.8A6.2 6.2 0 1 1 1.8 8'], todo:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8'], book:['M2.5 3h4L8 4.2 9.5 3h4v9.5h-4L8 13.7l-1.5-1.2h-4z','M8 4.2v9.5'], down:['m4.5 6.5 3.5 3.5 3.5-3.5'],
 };
 const RESULTS = { mastered:['ok','t-good','Mastered'], partial:['part','t-warn','Partial'], weak:['no','t-bad','Weak'], not_assessed:['none','t-idle','Not assessed'] };
 const HEADINGS = { pass:['good','ok','PASS'], fail:['bad','no','FAIL'], learned:['info','book','LEARNED'], not_graded:['idle','none','NOT GRADED'], pending:['warn','wait','PASS once Accepted'], recorded:['info','ok','RECORDED'] };
@@ -89,7 +89,9 @@ const FAILURES = {
 async function startCloseout(App) {
   const root = document.documentElement, card = document.querySelector('#card'), live = document.querySelector('#live');
   const app = new App({ name:'Practice closeout', version:'1.0.0' }, { availableDisplayModes:['inline', 'fullscreen'] });
-  let data, status, busy = false, checking = true, opened = false, dismissed = false, disputing = false, said = '', limit = null, settle, checked = 0;
+  // How the message after the save went: undefined, 'sending', 'sent' or 'failed'.
+  let delivery;
+  let data, status, busy = false, checking = true, opened = false, dismissed = false, disputing = false, said = '', limit = null, settle, checked = 0, sending = 0;
   const unfolded = new Set();
 
   // Host context: theme, style tokens, safe areas and size.
@@ -139,7 +141,7 @@ async function startCloseout(App) {
     else if (view.heading === 'pending' && !saved) line = 'Next review ' + day(next) + ' if the judge accepts it';
     else if (!status.recorded && (status.saved.length || status.failed)) line = 'Not recorded yet. Next review will be ' + day(next);
     else line = 'Next review ' + day(next) + distance(next);
-    return el('header', { class:'head' }, el('span', { class:'badge ' + tone }, icon(name), word), el('h2', null, view.title), el('p', { class:'next' }, line));
+    return el('header', { class:'head' }, el('div', null, el('h2', null, view.title), el('p', { class:'next' }, line)), el('span', { class:'badge ' + tone }, icon(name), word));
   }
   function table() {
     const { card:view } = data, column = view.domain === 'sd-blocks' ? 'Point' : view.domain === 'system-design' ? 'Objective' : 'Check';
@@ -195,26 +197,71 @@ async function startCloseout(App) {
         return el('li', null, icon(look[0], look[1]), el('span', null, file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
       })), view.canvas_unavailable && view.files.length > 0 && el('p', { class:'said' }, 'Record only, no canvas.'));
   }
+  const days = count => count + (count === 1 ? ' day' : ' days');
+  /** The schedule's steps: those passed, the one the item is at, and what is still to come. */
+  function progress() {
+    const found = status.progress;
+    if (!found?.steps?.length) return null;
+    const { steps, stage, archived, retry, placed } = found, finished = archived && stage === steps.length, next = steps[stage], notes = [], step = number => 'the ' + steps[number - 1] + '\u2011day step';
+    const look = number => finished || (number < stage && !placed) ? 'done' : number < stage ? 'skip' : number === stage && !archived ? retry ? 'here retry' : 'here' : '';
+    if (retry) notes.push((stage ? 'Now at ' + step(stage) + '.' : 'Now before the first step.') + (next ? ' A pass moves on to ' + step(stage + 1) + '.' : ''));
+    if (placed && stage > 1) notes.push('Placed at ' + step(stage) + '. The steps before it are skipped.');
+    if (status.result && status.result.review_count > status.result.round) notes.push('Later rounds are saved too. This is where the item stands now.');
+    const place = finished ? 'all ' + steps.length + ' steps passed' : archived ? 'archived' : stage ? 'at step ' + stage + ' of ' + steps.length + ', ' + days(steps[stage - 1]) : 'before step 1 of ' + steps.length;
+    // More steps than fit side by side are named instead of drawn.
+    return el('div', { class:'progress' }, steps.length > 8 ? el('p', { class:'next' }, 'Review progress: ' + place) :
+      el('div', { class:'path', role:'img', 'aria-label':'Review progress: ' + place + (retry ? ', to be repeated' : '') + '. Steps: ' + steps.map(days).join(', ') + '.' },
+        steps.map((count, index) => el('div', { class:look(index + 1) }, days(count)))), notes.length > 0 && el('p', { class:'next' }, notes.join(' ')));
+  }
+  const times = count => [el('span', { 'aria-hidden':'true' }, count + '×'), el('span', { class:'hidden' }, count === 1 ? 'once' : count + ' times')];
+  /** One point this round examined: its result, which the icon alone shows beside the count of a mastered one, and how often it was asked. */
+  function examined(row) {
+    const [name, tone, word] = RESULTS[row.last_result] ?? ['todo', 't-idle', 'Not asked yet'], mastered = row.last_result === 'mastered' && row.examined > 0;
+    return el('li', null, icon(name, tone), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:mastered ? 'hidden' : 'word' }, word), row.examined > 0 && el('span', { class:mastered ? undefined : 'then' }, 'asked ', times(row.examined))));
+  }
+  /** One point of another round, as a label. */
+  function chip(row) {
+    const [name, tone, word] = RESULTS[row.last_result] ?? ['todo', 't-idle dashed', 'not asked yet'], plain = !row.last_result || row.last_result === 'mastered';
+    return el('li', null, icon(name, tone), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:plain ? 'hidden' : 'word' }, word),
+      row.examined ? el('span', { class:plain ? undefined : 'then' }, el('span', { class:'hidden' }, 'asked '), times(row.examined)) : el('span', { 'aria-hidden':'true' }, 'new')));
+  }
+  const KINDS = { points:'points', deep_dives:'deep dives', core_blocks:'core blocks' };
+  const ORDER = ['weak', 'partial', null, 'mastered'];
+  /** What this round examined, then everything else the saved rounds can examine. */
   function coverage() {
     const found = status.result?.coverage;
-    if (!found) return null;
-    if (found.status !== 'ready') return found.reason === 'problem_not_named' ? null : el('p', { class:'next' }, 'The coverage table is not available now. The round is saved.');
-    const column = { points:'Point', deep_dives:'Deep dive', core_blocks:'Block' };
-    return found.tables.filter(part => part.total > 0).map(part => el('section', null,
-      el('div', { class:'cap' }, el('h3', null, capital(part.title)), el('span', null, part.covered + '/' + part.total + ' covered')),
-      el('table', null, el('thead', null, el('tr', null, el('th', { scope:'col' }, column[part.kind] ?? 'Item'), el('th', { scope:'col', class:'num' }, 'Examined'), el('th', { scope:'col', class:'res' }, 'Last result'))),
-        el('tbody', null, part.rows.map(row => el('tr', null, el('td', { class:row.examined ? undefined : 'never' }, capital(row.name), row.this_round && ' ', row.this_round && el('span', { class:'now' }, 'this round')),
-          el('td', { class:'num' }, String(row.examined)), el('td', { class:'res' }, row.last_result ? verdict(row.last_result) : el('span', { class:'never' }, '-'))))))));
+    const parts = (found?.status === 'ready' ? found.tables : []).filter(part => part.total > 0).map(part => {
+      const rows = part.rows.map(row => ({ ...row, last_result:row.last_result ?? null, label:capital(row.name) })), kind = KINDS[part.kind] ?? part.title;
+      return { kind, now:rows.filter(row => row.this_round), others:rows.filter(row => !row.this_round).sort((a, b) => ORDER.indexOf(a.last_result) - ORDER.indexOf(b.last_result)),
+        score:el('span', null, rows.filter(row => row.last_result === 'mastered').length + ' of ' + part.total + ' mastered') };
+    });
+    const now = parts.filter(part => part.now.length > 0), others = parts.filter(part => part.others.length > 0), rows = part => el('ul', { class:'round', role:'list' }, part.now.map(examined));
+    // Without coverage of this round, the results the card showed before the save still say what it examined.
+    if (!now.length && data.card.results.length) now.push({ now:data.card.results.map(row => ({ label:inline(row.name, open), last_result:row.result, examined:0 })) });
+    const labelled = now.length > 1 || (now[0]?.kind && now[0].kind !== KINDS.points), score = part => part.others?.length === 0 && part.score;
+    return [now.length > 0 && el('section', null, el('div', { class:'cap' }, el('h3', null, 'This round'), !labelled && score(now[0])),
+      labelled ? el('div', { class:'kinds' }, now.map(part => el('div', null, el('div', { class:'cap kind' }, el('h4', null, capital(part.kind)), score(part)), rows(part)))) : rows(now[0])),
+    ...others.map(part => el('section', null, el('div', { class:'cap' }, el('h3', null, part.now.length ? 'Other ' + part.kind : capital(part.kind)), part.score), el('ul', { class:'chips', role:'list' }, part.others.map(chip)))),
+    found && found.status !== 'ready' && found.reason !== 'problem_not_named' && el('p', { class:'next' }, 'The coverage is not available now. The round is saved.'), signals()];
   }
+  /** What the round did to other reviews. */
+  function signals() {
+    const moved = (status.block_signals ?? []).filter(signal => signal.result === 'pulled_forward' || signal.result === 'reactivated').map(signal => capital(signal.block.replaceAll('-', ' ')));
+    return moved.length > 0 && el('p', { class:'next' }, 'SD Blocks review brought forward: ' + moved.join(', ') + '.');
+  }
+  /** One quiet line for the save, which opens the full result. */
+  function savedLine() {
+    const { card:view } = data, recorded = view.heading !== 'learned' && status.result;
+    return [el('span', { class:'kept' }, icon('ok', 't-good'), view.heading === 'not_graded' ? 'Saved, not graded' : recorded ? 'Saved as round ' + recorded.round : 'Saved'), el('span', { class:'open' }, 'Result and saved files', icon('down'))];
+  }
+  const recordedOn = () => status.result && data.card.heading !== 'learned' && el('p', { class:'next' }, 'Recorded as round ' + status.result.round + ' on ' + day(status.result.completed_on) + '.');
+  /** Whether the chat can go on from a saved card without the full button. */
+  const passedOn = () => status.state === 'saved' && !busy && delivery !== 'failed';
+  const again = kind => button('main', delivery && passedOn() ? 'Send again' : 'Continue in chat', () => tell(doneMessage()), { kind });
   function banner() {
     const { card:view } = data, count = status.saved.length + ' of ' + view.files.length + ' saved. ';
     if (dismissed) return message('info', 'none', 'Finished without saving.', 'The next review stays as it is.');
-    if (busy) return null;
-    if (status.state === 'saved') {
-      const result = status.result, moved = (status.block_signals ?? []).filter(signal => signal.result === 'pulled_forward' || signal.result === 'reactivated').map(signal => capital(signal.block.replaceAll('-', ' ')));
-      const recorded = result && view.heading !== 'learned' ? 'Recorded as round ' + result.round + ' on ' + day(result.completed_on) + '.' : view.heading === 'not_graded' ? 'The round is not graded and the schedule is unchanged.' : '';
-      return message('', 'ok', 'Everything is saved.', [recorded, moved.length > 0 && ' SD Blocks review brought forward: ' + moved.join(', ') + '.']);
-    }
+    if (busy || status.state === 'saved') return null;
     if (status.state === 'closed') return message('warn', 'none', 'Not accepted, so nothing was saved.', 'The attempt stays open. Go on in the chat.');
     if (status.state === 'replaced') return message('warn', 'part', 'There is a newer preview of this result.', 'Use the latest card in the chat.');
     if (status.state === 'expired') return message('warn', 'wait', 'This preview is more than 7 days old.', 'Nothing was saved. The chat can make a new one with the same date.');
@@ -244,13 +291,23 @@ async function startCloseout(App) {
     rejected:() => 'The judge did not accept my solution for ' + name() + ', and nothing was saved. Ask me for the failing case and go on with the same attempt.' + ids(),
     finish:() => 'Finish ' + name() + ' without saving anything.' + ids(),
   };
-  /** The answer cannot tell whether the learner agreed, so the button always stays. */
+  /** The answer cannot tell whether the learner agreed, so a way to send it again always stays. */
   async function tell(text) {
+    const turn = ++sending, done = status.state === 'saved';
+    // A client that never answers must not leave the learner without the full button.
+    const waiting = done && setTimeout(() => { if (turn === sending) { delivery = 'failed'; said = 'The chat has not answered yet.'; layout(); announce(said); } }, 6000);
+    if (done) { delivery = 'sending'; said = ''; layout(); }
     try {
       const sent = await app.sendMessage({ role:'user', content:[{ type:'text', text }], _meta:{ 'openai/message':{ target:'active', send:true } } });
       if (sent?.isError) throw Error('refused');
+      if (done) delivery = 'sent';
       said = 'Sent to the chat. If nothing happens, allow or send the message there.';
-    } catch { said = 'The chat did not take the message. You can write it yourself: ' + text; }
+    } catch {
+      // An earlier try that fails late says nothing about the one after it.
+      if (turn !== sending) return;
+      if (done) delivery = 'failed';
+      said = 'The chat did not take the message. You can write it yourself: ' + text;
+    } finally { clearTimeout(waiting); }
     layout(); announce(said);
   }
   function announce(text) { live.textContent = text; }
@@ -291,7 +348,7 @@ async function startCloseout(App) {
     const add = (...input) => list.push(button(...input));
     if (dismissed || status.state === 'replaced') return list;
     if (busy) add('main', 'Saving ' + Math.min(status.saved.length + 1, data.card.files.length) + ' of ' + data.card.files.length, undefined, { kind:'main', off:true });
-    else if (status.state === 'saved') { add('main', 'Continue in chat', () => tell(doneMessage()), { kind:'main' }); return list; }
+    else if (status.state === 'saved') { if (!passedOn()) list.push(again('main')); return list; }
     else if (status.state === 'closed') { add('main', 'Continue in chat', () => tell(asks.rejected()), { kind:'main' }); return list; }
     else if (status.state === 'expired' || status.state === 'outdated' || (status.failed && !status.failed.retry)) { add('main', 'Update the preview in chat', () => tell(asks.update()), { kind:'main' }); return list; }
     else if (buttons.save) add('main', status.failed ? 'Try again' : status.state === 'partial' ? 'Continue saving' : buttons.save, () => save(buttons.not_accepted ? 'accepted' : undefined), { kind:'main', off });
@@ -314,12 +371,14 @@ async function startCloseout(App) {
     const settled = !busy && (status.state !== 'ready' || Boolean(status.failed)), all = actions(), saved = status.state === 'saved';
     const review = inTail => [...table(), ...criteria(), fixes(), solution(folded && !inTail)];
     const after = saved && data.card.best_solution?.show === 'after_save';
-    const body = el('div', { class:'in' }, header(), banner(), ...(settled ? [saved ? coverage() : files(), after && solution(folded)] : [...review(false), files(),
+    const body = el('div', { class:'in' }, header(), banner(), saved && !busy && progress(), ...(settled ? [...(saved ? coverage() : [files()]), after && solution(folded)] : [...review(false), files(),
       data.card.best_solution?.show === 'after_save' && el('p', { class:'next' }, 'The best solution appears here after the save.')]));
-    const tail = settled && el('div', { class:'tail' }, more('review', saved ? 'Result and saved files' : solutionVisible() ? 'Result and best solution' : 'Result',
-      [...table(), ...criteria(), fixes(), !after && solution(false), saved && files()]));
-    const note = said && el('p', { class:'said' }, said);
-    if (mode !== 'pinned') {
+    const compact = passedOn(), hint = compact && delivery === 'sending' ? 'Sending to the chat…' : said, pinned = mode === 'pinned';
+    const tail = settled && el('div', { class:saved ? 'tail saved' : 'tail' }, more('review', saved ? savedLine() : solutionVisible() ? 'Result and best solution' : 'Result',
+      [saved && recordedOn(), ...table(), ...criteria(), fixes(), !after && solution(false), saved && files()]),
+      compact && (hint || !pinned) && el('p', { class:'said' }, hint && el('span', null, hint), !pinned && again('link')));
+    const note = said && !compact && el('p', { class:'said' }, said);
+    if (!pinned) {
       card.className = 'card free'; card.style.removeProperty('--cap');
       card.replaceChildren(body, ...(all.length || note ? [el('div', { class:'foot' }, all.length > 0 && el('div', { class:'act' }, all), note)] : []), ...(tail ? [tail] : []));
       return;
@@ -335,7 +394,7 @@ async function startCloseout(App) {
     });
     scroll.onscroll = () => { down.textContent = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 4 ? 'Top' : 'More'; };
     card.className = 'card pinned';
-    card.replaceChildren(scroll, el('div', { class:'foot' }, el('div', { class:'act' }, main, full
+    card.replaceChildren(scroll, el('div', { class:'foot' }, el('div', { class:'act' }, main ?? (compact && again('')), full
       ? button('full', 'Full screen', () => app.requestDisplayMode({ mode:'fullscreen' }).catch(() => {})) : null, down)));
   }
   function layout() {
