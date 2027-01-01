@@ -1531,11 +1531,11 @@ it('points MCP clients to sections that the imported practice guides define', ()
   const guide = (path: string) => (bundle.documents as Record<string, { text: string }>)[path]!.text;
   const shared = guide('Learning/Practice/Review/AGENTS.md');
   for (const text of [bundle.adapter, bundle.entry, bundle.overview]) expect(text).toContain('**Closing message** in');
-  for (const heading of ['## What the learner must read', '## Closing message', '### Closeout card', '## Interactive entry']) expect(shared).toContain(`\n${heading}\n`);
+  for (const heading of ['## What the learner must read', '## Closing message', '### Closeout card', '### Dispute a check', '## Interactive entry']) expect(shared).toContain(`\n${heading}\n`);
   for (const label of ['**Canvas unavailable**', '`⏸ NOT GRADED`', '`reflection`', '`next`', '`retry`', '`accepted, save`',
     'Best solution not viewed', 'Best solution shown after saving']) expect(shared).toContain(label);
   expect(guide('.agents/skills/algo-solve/SKILL.md')).toContain('\n## Close the attempt\n');
-  for (const heading of ['## Judge the attempt', '## Close and save']) expect(guide('.agents/skills/sd-blocks/SKILL.md')).toContain(`\n${heading}\n`);
+  for (const heading of ['## Fixed checks', '## Judge the attempt', '## Close and save']) expect(guide('.agents/skills/sd-blocks/SKILL.md')).toContain(`\n${heading}\n`);
   expect(guide('.agents/skills/sysd-solve/SKILL.md')).toContain('\n## Phase 2 - ');
 });
 

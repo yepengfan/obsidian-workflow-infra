@@ -10,6 +10,8 @@ across calls to practice. A handoff availability check does not restart entry.
 the one message, its card or text flow, what is saved and what is reported afterwards.
 **Closeout card** and **What the learner must read** in the same file own the card and what
 has to be a turn's final reply. These MCP texts only add what the tools need.
+Until that message, never mention the fixed checks of an SD Blocks round in chat, nor that
+they exist. A message that disputes a check authorizes no write.
 
 Use `practice_instruction` for listed workflow definitions and `read_note` /
 `list_notes` for private S3 notes. The canonical definitions already call the
@@ -40,15 +42,17 @@ the visual send a message to the chat, its choices send the answer; do not open 
 tool as well. Otherwise collect only the letter, right after the visual, with the native
 choice tool when there is one, or as a short text reply.
 
-Use neutral prompts until the independent submission ends. In a primer this starts at the
-drawing check; before it, explain and demonstrate each point in full. A primer stopped
-before its drawing check is not an ended round: send no closing message and offer no save.
+Use neutral prompts until the independent attempt ends, also in the questions after the
+submission. In a primer this starts at the drawing check; before it, explain and
+demonstrate each point in full. A primer stopped before its drawing check is not an ended round: send no closing message and offer no save.
 Keep learner reflections verbatim. Offer a reflection only through the closing message, as
 its `reflection` reply or the card's button, or a neutral System Design coverage checkpoint.
 Without one, omit `reflection` from the attempt; never invent a takeaway or save "skip" as learner text.
 
-Apart from step autosave, every write call needs the learner's explicit confirmation; a
-submission is not consent. `practice_closeout_preview` writes no note and needs none.
+Apart from step autosave, every call that writes a note, a canvas or a review record needs
+the learner's explicit confirmation; a submission is not consent.
+`practice_closeout_preview`, `practice_block_template` and `practice_stage_canvas` change no
+note and need none.
 
 - **Closeout.** The closing message is the preview, and one save reply, or one click on the
   card's save button, confirms every write named in **To save**: the review record, the canvas, and each
