@@ -64,8 +64,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   gap, not new requirements first introduced in the closing message. Do not reopen points
   already answered.
 - When the attempt ends, follow **Judge the attempt** and **Close and save** in the
-  sd-blocks skill. If ANY selected point is still **Not assessed**, also because the
-  learner stopped with a question about it completely unanswered, that is a
+  sd-blocks skill. If ANY selected point is still **Not assessed**, also because a
+  question about it, or a part of one, stayed without any answer, that is a
   `⏸ NOT GRADED` closeout, even if every assessed point was mastered: do not call
   `practice_finish_round` or change the schedule.
 - The canvas is available for saving when you hold its snapshot receipt or the exact
