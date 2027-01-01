@@ -42,8 +42,9 @@ These rules replace local file steps in the upstream SD Blocks skill.
   attempt then fails `within_time_limit`.
 - Ask every follow-up in chat and end the turn; wait for the learner to answer or decline.
   Honor a request to stop and the time-limit check-in.
-- For a point with checks, **Fixed checks** alone decides what to ask, at most once per
-  check, and what counts as a yes. The next two rules are only for points without checks.
+- In a round with checks, **Fixed checks** alone decides what to ask, at most two follow-up
+  questions in the whole round, and what counts as a yes for a check. The next rule is only
+  for points without checks, and the one after it only for rounds without checks.
 - Grade the core decision or mechanism in each such point against the scenario,
   not every detail in the reference article. Credit an equivalent design and a sound
   reason in the learner's own words. Extra terminology, precise timings and alternative
@@ -64,7 +65,7 @@ These rules replace local file steps in the upstream SD Blocks skill.
   already answered.
 - When the attempt ends, follow **Judge the attempt** and **Close and save** in the
   sd-blocks skill. If ANY selected point is still **Not assessed**, also because the
-  learner stopped before answering about an unclear check, that is a
+  learner stopped with a question about it completely unanswered, that is a
   `⏸ NOT GRADED` closeout, even if every assessed point was mastered: do not call
   `practice_finish_round` or change the schedule.
 - The canvas is available for saving when you hold its snapshot receipt or the exact
@@ -75,8 +76,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   your own reconstruction is neither receipt nor scene: use the **Canvas unavailable**
   case, skip `practice_save_canvas`, and never pass a reconstruction off as the original.
 - In the text flow of a graded round with checks, the message and every update of it are the
-  `closing_message` of a new `practice_closeout_preview`, with the **Replies**. Leave out the
-  line about the card that the tool's description asks for.
+  `closing_message` of a new `practice_closeout_preview`, with the **Replies**. Add no line that
+  points to the card.
 - In the text flow, after a save reply, save the canvas first with `practice_save_canvas`
   at the template's path, `revision: null`, using the receipt, or the scene when staging
   failed. Then call `practice_finish_round` once, with `points` and, for a placement,
