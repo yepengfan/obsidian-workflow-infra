@@ -23,12 +23,13 @@ describe('closeout through the built Lambda', () => {
 
   it('offers the card to clients, with the two card tools marked as such', async () => {
     const { tools } = await client.listTools(), find = (name: string) => tools.find(tool => tool.name === name)!;
-    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v2.html' } });
+    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v3.html' } });
     for (const name of ['practice_closeout_commit', 'practice_closeout_status']) expect(find(name)._meta).toMatchObject({ ui: { visibility: ['app'] }, 'openai/widgetAccessible': true });
     expect(find('practice_closeout_status').annotations).toMatchObject({ readOnlyHint: true });
-    const { contents } = await client.readResource({ uri: 'ui://practice/closeout-v1.html' });
-    expect(contents[0]).toMatchObject({ mimeType: 'text/html;profile=mcp-app' });
-    const page = (contents[0] as { text: string }).text, code = /<script type="module">([\s\S]*)<\/script>/u.exec(page)![1]!;
+    // An older tool catalog still names an earlier page, and gets the same one.
+    const pages = await Promise.all([1, 2, 3].map(async version => (await client.readResource({ uri: `ui://practice/closeout-v${version}.html` })).contents[0] as { mimeType: string; text: string }));
+    expect(pages.map(({ mimeType, text }) => [mimeType, text === pages[2]!.text])).toEqual(pages.map(() => ['text/html;profile=mcp-app', true]));
+    const page = pages[0]!.text, code = /<script type="module">([\s\S]*)<\/script>/u.exec(page)![1]!;
     expect(() => new Script(code)).not.toThrow(); expect(page).not.toMatch(/innerHTML|localStorage/u);
   });
 
@@ -39,7 +40,7 @@ describe('closeout through the built Lambda', () => {
     let result = await call('practice_closeout_commit', { preview_id }), calls = 1;
     for (; calls < 10 && result.structuredContent.state === 'partial'; calls++) result = await call('practice_closeout_commit', { preview_id });
     expect(result.structuredContent).toMatchObject({ state: 'saved' }); expect(calls).toBe(5);
-    expect((await call('practice_closeout_status', { preview_id })).structuredContent).toMatchObject({ state: 'saved', result: { round: 1, completed_on: now, coverage: { status: 'ready' } } });
+    expect((await call('practice_closeout_status', { preview_id })).structuredContent).toMatchObject({ state: 'saved', result: { round: 1, completed_on: now, coverage: { status: 'ready' } }, progress: { steps: [1, 3, 7, 14, 30], stage: 1 } });
     expect(store.text(progressPath)).toContain('system-design/done');
     const block = dated(blockRound(undefined)), saved = await call('practice_finish_round', { topic: block.topic, attempt: { ...block.attempt, observations: 'Private observation' } });
     expect(saved.isError, saved.content[0]?.text).toBeFalsy();

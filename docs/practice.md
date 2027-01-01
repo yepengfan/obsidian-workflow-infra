@@ -341,12 +341,18 @@ one click saves everything. The card is the default, and the text flow is the fa
   The button asks the chat to judge one of them again. The new preview keeps the attempt and its
   date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check,
   its evidence or the date differs. Without `appeal`, every check that differs from the previous preview is marked.
+- **Saved card.** `practice_closeout_status` adds `progress` once everything is saved: the live
+  schedule's `steps` in days, the item's `stage`, and whether it is `archived`, waits for a `retry`
+  after a fail, or was `placed` past the earlier steps. It is left out when it cannot be worked out.
+  The card shows it with the points of this round and the other points. Once the chat has taken the
+  message, only a small control to send it again stays; otherwise the full button does.
 - **After the save** the stored preview keeps a receipt without its content. A preview that is
   never saved stays there, as the runtime role cannot delete.
 
 The commit and status tools are marked as card-only, but that is a hint to clients, not access
 control: the server authorizes and checks every call. `src/closeout.ts` owns the flow,
-`src/closeout-card.ts` the message rules and `src/closeout-view.ts` the page.
+`src/closeout-card.ts` the message rules and `src/closeout-view.ts` the page. Clients cache the page
+by its URI, so a changed page gets a new version in `src/closeout-widget.ts` and the earlier URIs stay.
 
 ## Multi-day System Design practice
 

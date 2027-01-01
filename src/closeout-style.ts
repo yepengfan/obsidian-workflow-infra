@@ -18,18 +18,21 @@ html,body{margin:0;background:transparent}
   --bad:var(--color-text-danger,light-dark(#7f2c28,#ee8884));--bad-bg:var(--color-background-danger,light-dark(#f7ecec,#602a28));
   --warn:var(--color-text-warning,light-dark(#5a4815,#d1a041));--warn-bg:var(--color-background-warning,light-dark(#f6eedf,#483a0f));
   --info:var(--color-text-info,light-dark(#3266ad,#80aadd));--info-bg:var(--color-background-info,light-dark(#d6e4f6,#253e5f));
-  container:card/inline-size;position:relative;display:grid;grid-template-columns:minmax(0,1fr);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;
+  container:card/inline-size;position:relative;display:grid;max-width:680px;grid-template-columns:minmax(0,1fr);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;
   font:14px/1.5 var(--font-sans,"Anthropic Sans",system-ui,sans-serif);overflow:hidden}
 .loading{padding:20px!important;color:var(--muted)}
 .in{padding:20px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
 .foot{padding:0 20px 20px;display:grid;gap:12px}
 .tail{padding:0 20px 20px}
-.card h2,.card h3,.card p,.card ul,.card ol{margin:0;padding:0}
+.card h2,.card h3,.card h4,.card p,.card ul,.card ol{margin:0;padding:0}
 .card h2{font-size:20px;line-height:1.3;font-weight:600;text-wrap:balance;overflow-wrap:anywhere}
 .card h3{font-size:14px;line-height:1.4;font-weight:600;margin-bottom:6px}
+.card h4{font-size:13px;line-height:1.4;font-weight:400;color:var(--muted)}
 .card p,.card li,.card td{overflow-wrap:anywhere}
-.head{display:grid;gap:6px;justify-items:start}
-.badge{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;line-height:1;padding:6px 10px 6px 8px;border-radius:99px}
+/* The result goes above the title where both do not fit side by side. */
+.head{display:flex;flex-wrap:wrap-reverse;justify-content:space-between;align-items:flex-end;gap:8px 16px}
+.head>div{flex:1 1 190px;min-width:0;display:grid;gap:4px}
+.badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-weight:600;font-size:13px;line-height:1;padding:6px 10px 6px 8px;border-radius:99px}
 .badge.good{color:light-dark(#265b19,#a3d67a);background:var(--good-bg)}.badge.bad{color:light-dark(#7f2c28,#f7b5b2);background:var(--bad-bg)}
 .badge.warn{color:light-dark(#5a4815,#e6bd6a);background:var(--warn-bg)}.badge.idle{color:var(--muted);background:var(--soft)}.badge.info{color:light-dark(#2b5a99,#a9c8ee);background:var(--info-bg)}
 .next{color:var(--muted)}
@@ -82,9 +85,35 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .card summary{cursor:pointer;padding:11px 0;font-weight:500}
 .card details>div{padding:6px 0 18px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
 .cap{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:8px}.card .cap h3{margin:0}.cap span{color:var(--muted);white-space:nowrap}
-.card .num{text-align:right;width:1%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kind{margin-bottom:6px}.kinds{display:grid;gap:12px}
+.path{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);color:var(--muted);font-size:12px;line-height:1.35;text-align:center;font-variant-numeric:tabular-nums}
+.path div{position:relative;padding:22px 2px 0}
+.path div:before,.path div:after{content:"";position:absolute;box-sizing:border-box}
+.path div:before{top:7px;left:calc(-50% + 7px);width:calc(100% - 14px);border-top:2px solid var(--edge)}.path div:first-child:before{display:none}
+.path div:after{top:2px;left:calc(50% - 6px);width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--edge)}
+.path .done:before,.path .here:before{border-color:var(--good)}.path .skip:before,.path .skip+.here:before{border-top-style:dashed;border-color:var(--edge)}
+.path .done:after{background:var(--good);border-color:var(--good)}
+.path .here{color:var(--text);font-weight:600}.path .here:after{border-color:var(--good);box-shadow:0 0 0 4px var(--good-bg)}
+.path .retry:after{border-color:var(--warn);box-shadow:0 0 0 4px var(--warn-bg)}
+.progress .next{font-size:13px;margin-top:8px}
+.round,.chips{list-style:none}
+.round{display:grid;gap:6px}
+.round li{display:flex;flex-wrap:wrap;align-items:flex-start;gap:2px 10px;padding:9px 12px;border-radius:8px;background:color-mix(in srgb,var(--info-bg) 65%,var(--bg))}
+.round svg,.chips svg{margin-top:2.5px}
+.round .name{flex:1 1 150px;min-width:0;font-weight:500}
+.told{position:relative;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.round .word,.chips .word{color:var(--text);font-weight:500}
+.then:before{content:" · "}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips li{display:inline-flex;gap:6px;max-width:100%;padding:4px 11px 4px 9px;border:1px solid var(--edge);border-radius:15px;font-size:13px}
+.chips svg{margin-top:1.75px}.chips .name{min-width:0}
+.dashed{stroke-dasharray:2.5 2.4}
 .now{display:inline-block;font-size:12px;color:var(--info);background:var(--info-bg);border-radius:4px;padding:0 6px;white-space:nowrap}
-.never{color:var(--faint)}
+.card .saved details{border-bottom:0}
+.saved summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:13px;font-weight:400;color:var(--muted);list-style:none}.saved summary::-webkit-details-marker{display:none}
+.kept,.open{display:inline-flex;align-items:center;gap:6px}.kept{color:var(--good)}
+.open{text-decoration:underline;text-underline-offset:3px}.saved summary:hover .open{color:var(--text)}.saved details[open] .open svg{transform:rotate(180deg)}
+.saved .said{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}
+.card button.link{min-height:28px;padding:2px 4px;margin:0 -4px;border:0;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 .hidden{position:absolute;top:0;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The host shows less than the card needs: the content scrolls and the main button stays in view. */
 .card.pinned{grid-template-rows:minmax(0,1fr) auto;height:var(--cap)}
@@ -96,6 +125,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 @container card (max-width:480px){
   .in{padding:16px;gap:18px}.foot{padding:0 16px 16px}.tail{padding:0 16px 16px}
   .card button,button{min-height:44px;padding:8px 10px}
+  .card button.link{min-height:44px;margin-bottom:-10px}
   .free .act{display:grid;grid-template-columns:1fr 1fr}
   .free .act .main,.free .act .wide{grid-column:1/-1}
   .crit{display:grid;gap:4px}

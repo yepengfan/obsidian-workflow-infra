@@ -7,6 +7,7 @@ import { OperationError, PracticeError } from './errors.js';
 import { NoteError } from './paths.js';
 import type { Practice } from './practice.js';
 import { practiceNoteDomain } from './practice-domains.js';
+import type { ReviewProgress } from './srs/schedule.js';
 
 /** An unsaved preview can be saved for this long. */
 const VALID_MS = 7 * 24 * 60 * 60 * 1000;
@@ -19,7 +20,7 @@ const RETRY = new Set(['timeout', 'note_unavailable', 'closeout_busy']);
 
 type Round = Parameters<Practice['finishRound']>[0];
 /** What a closeout needs from the practice service. */
-export type CloseoutRounds = Pick<Practice, 'read' | 'passCriteria' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' |
+export type CloseoutRounds = Pick<Practice, 'read' | 'passCriteria' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' | 'reviewProgress' |
   'checkCanvas' | 'canvasHolds' | 'saveCanvas' | 'checkCreate' | 'createNote' | 'planUpdate' | 'updateNote'>;
 
 export interface CloseoutStatus {
@@ -30,6 +31,8 @@ export interface CloseoutStatus {
   /** `retry`: the same preview can be tried again. Otherwise the chat must make a new one. */
   failed?: { key: string; code: string; retry: boolean };
   result?: Awaited<ReturnType<Practice['roundResult']>>;
+  /** Where the item stands on the schedule, only once everything is saved. */
+  progress?: ReviewProgress;
   block_signals?: { block: string; result: string }[];
 }
 
@@ -135,7 +138,7 @@ export class Closeout {
     }
   }
 
-  /** What is saved now, with the server's result and coverage once everything is. */
+  /** What is saved now, with the server's result, coverage and schedule progress once everything is. */
   async status({ preview_id }: { preview_id: string }): Promise<CloseoutStatus> {
     const stored = await this.drafts.byId(preview_id);
     if (!stored) return this.gone('replaced');
@@ -143,8 +146,12 @@ export class Closeout {
   }
 
   private async withResult(status: CloseoutStatus, draft?: Draft): Promise<CloseoutStatus> {
-    if (!draft?.graded || draft.state.closed) return status;
-    if (status.state === 'saved') return { ...status, result: await this.rounds.roundResult(draft.item_id, draft.attempt_id) };
+    if (!draft || draft.state.closed) return status;
+    if (status.state === 'saved') {
+      const [result, progress] = await Promise.all([draft.graded ? this.rounds.roundResult(draft.item_id, draft.attempt_id) : undefined, this.rounds.reviewProgress(draft.item_id)]);
+      return { ...status, ...(result === undefined ? {} : { result }), ...(progress ? { progress } : {}) };
+    }
+    if (!draft.graded) return status;
     // The round may have been saved in chat after this preview.
     if (!status.recorded && draft.content?.input.attempt) {
       const { recorded } = await this.rounds.expectedRound(draft.content.input.topic, draft.content.input.attempt);

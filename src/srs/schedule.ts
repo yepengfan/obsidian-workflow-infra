@@ -19,6 +19,19 @@ export interface ScheduleConfig {
 /** The review fields one recorded attempt changes. */
 export type ScheduleChange = Pick<ReviewSummary, 'stage' | 'next_review' | 'last_review' | 'review_count' | 'status'> & { archived_on?: string };
 
+/** Where an item stands on the schedule's steps, as its saved rounds left it. */
+export interface ReviewProgress {
+  /** The days each step waits, first to last. */
+  steps: readonly number[];
+  /** The step the item is at, counted from 1; 0 is before the first one. */
+  stage: number;
+  archived: boolean;
+  /** The latest round failed, so the next review comes after the retry wait and not after the step's own. */
+  retry: boolean;
+  /** The only round so far was a passed placement, so the steps before `stage` were skipped and not passed. */
+  placed: boolean;
+}
+
 export function calendarDay(timeZone: string, now: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   const value = (type: string) => parts.find(part => part.type === type)!.value;
@@ -59,4 +72,13 @@ export function nextSchedule(item: Pick<ReviewSummary, 'stage' | 'last_review' |
   }
   const stage = placementStage ?? Math.min(item.stage + 1, top);
   return { ...active, stage, next_review: addDays(day, config.intervals[stage - 1]!) };
+}
+
+/** The item's place on the live steps; null without a saved round, or when the steps no longer hold its stage. */
+export function reviewProgress(item: Pick<ReviewSummary, 'stage' | 'status' | 'review_count'>, history: readonly { passed: boolean; placement: boolean }[],
+  config: Pick<ScheduleConfig, 'intervals'>): ReviewProgress | null {
+  const latest = history.at(-1);
+  if (!latest || history.length !== item.review_count || item.stage > config.intervals.length) return null;
+  const archived = item.status === 'archived';
+  return { steps: [...config.intervals], stage: item.stage, archived, retry: !archived && !latest.passed, placed: history.length === 1 && latest.placement && latest.passed };
 }
