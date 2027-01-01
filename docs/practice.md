@@ -307,13 +307,16 @@ An attempt ends with one short message. It is both the feedback and the save pre
 one save reply, or one click on its card, confirms every write it names, including the
 `practice_create_note` and `practice_update_note` files. **Closing message** in the
 imported `Learning/Practice/Review/AGENTS.md` owns its parts, replies and special cases.
-Two parts are specific to MCP:
+Three parts are specific to MCP:
 
 - For an Algorithm attempt that is otherwise ready to pass, the text flow gives
   `practice_confirm_verdict` the full proposed record before the message. The learner sees
   only the message. The card takes `verdict` instead.
-- A canvas can be saved only from its snapshot receipt or, in the text flow, its exact
-  complete scene. Otherwise the closeout saves no canvas.
+- A canvas can be saved only from its snapshot receipt or, in the text flow of a round
+  without [fixed checks](#fixed-checks), its exact complete scene. Otherwise the closeout
+  saves no canvas.
+- In the text flow of a graded round with fixed checks, the message is the `closing_message`
+  of `practice_closeout_preview`, which holds the server's results and every check.
 
 A reflection is optional. Without one, omit `reflection`: no reflection section is written,
 and grading and scheduling are unchanged. Supplied reflections are stored verbatim,
