@@ -2,17 +2,21 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { closeoutScript } from './closeout-view.js';
 import { closeoutStyle } from './closeout-style.js';
 
-const uri = 'ui://practice/closeout-v1.html';
+const uri = 'ui://practice/closeout-v2.html';
+/** Clients cache the page by its URI, so an older tool catalog still finds one. */
+const earlier = ['ui://practice/closeout-v1.html'];
 const mimeType = 'text/html;profile=mcp-app';
 const cdn = 'https://esm.sh';
 export const closeoutToolMetadata = { ui: { resourceUri: uri }, 'openai/outputTemplate': uri };
 
 /** The page holds no private data: the host hands it the tool result, and it asks the server for the rest. */
 export function registerCloseoutWidget(server: McpServer) {
-  server.registerResource(uri, uri, { mimeType }, () => ({
-    contents: [{ uri, mimeType, text: html, _meta: { ui: { csp: { resourceDomains: [cdn], connectDomains: [] }, prefersBorder: false },
-      'openai/widgetCSP': { resource_domains: [cdn], connect_domains: [] }, 'openai/widgetPrefersBorder': false } }],
-  }));
+  for (const resourceUri of [uri, ...earlier]) {
+    server.registerResource(resourceUri, resourceUri, { mimeType }, () => ({
+      contents: [{ uri: resourceUri, mimeType, text: html, _meta: { ui: { csp: { resourceDomains: [cdn], connectDomains: [] }, prefersBorder: false },
+        'openai/widgetCSP': { resource_domains: [cdn], connect_domains: [] }, 'openai/widgetPrefersBorder': false } }],
+    }));
+  }
 }
 
 const html = `<!doctype html>

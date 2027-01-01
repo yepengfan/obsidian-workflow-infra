@@ -23,7 +23,7 @@ describe('closeout through the built Lambda', () => {
 
   it('offers the card to clients, with the two card tools marked as such', async () => {
     const { tools } = await client.listTools(), find = (name: string) => tools.find(tool => tool.name === name)!;
-    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v1.html' } });
+    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v2.html' } });
     for (const name of ['practice_closeout_commit', 'practice_closeout_status']) expect(find(name)._meta).toMatchObject({ ui: { visibility: ['app'] }, 'openai/widgetAccessible': true });
     expect(find('practice_closeout_status').annotations).toMatchObject({ readOnlyHint: true });
     const { contents } = await client.readResource({ uri: 'ui://practice/closeout-v1.html' });

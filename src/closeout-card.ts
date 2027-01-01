@@ -1,10 +1,14 @@
 import type { CloseoutInput } from './closeout-schema.js';
 import { PracticeError } from './errors.js';
+import type { ScoredAttempt } from './practice-module.js';
 import type { RoundOutcome } from './srs/review-items.js';
 
 /** What the closing message shows, worked out from the checked round. Pure: no storage and no clock. */
 
 export type Heading = 'pass' | 'fail' | 'learned' | 'not_graded' | 'pending';
+/** One fixed check as judged. `mark` says what a new preview changed about it. */
+export interface CardCheck { id: string; text: string; met: boolean; evidence: string; mark?: string }
+export interface CardRow { id?: string; name: string; result: 'mastered' | 'partial' | 'weak' | 'not_assessed'; note?: string; checks?: CardCheck[]; mark?: string }
 export interface CloseoutFile { key: string; label: string; change: 'new' | 'updated' }
 export interface CloseoutCard {
   heading: Heading;
@@ -15,7 +19,9 @@ export interface CloseoutCard {
   /** `archives`: this pass archives the item. `archived`: it already was, so nothing is scheduled. `unchanged`: not graded. */
   schedule: { state: 'next' | 'archives' | 'archived' | 'unchanged'; next_review: string | null };
   completed_on: string | null;
-  results: CloseoutInput['message']['results'];
+  results: CardRow[];
+  /** Why some points were judged without their fixed checks. */
+  notice: string | null;
   result_line: string | null;
   criteria: { text: string; met: boolean | null }[];
   fix_next_time: string[];
@@ -23,11 +29,11 @@ export interface CloseoutCard {
   files: CloseoutFile[];
   canvas_unavailable: boolean;
   continues: boolean;
-  buttons: { save: string | null; not_accepted: boolean; show_solution: boolean; reflection: boolean; changes: boolean; finish: boolean };
+  buttons: { save: string | null; not_accepted: boolean; show_solution: boolean; reflection: boolean; changes: boolean; dispute: boolean; finish: boolean };
 }
 
-/** The round as checked against its item: `outcome` only when it can be recorded now. */
-export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome }
+/** The round as checked against its item: `outcome` only when it can be recorded now, `scored` only when it is graded. */
+export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; scored?: ScoredAttempt }
 
 const refuse = (code: string, guidance: string) => new PracticeError(code, undefined, guidance);
 
@@ -40,8 +46,28 @@ const UNGRADED: ReadonlySet<string> = new Set(['sd-blocks']);
 /** Domains where every round has a canvas to save, or says it has none. */
 const DRAWN: ReadonlySet<string> = new Set(['sd-blocks']);
 
+/** The results as the learner sees them. Where fixed checks score the round, each row takes its result and checks from its point. */
+function resultRows(results: CloseoutInput['message']['results'], scored?: ScoredAttempt): CardRow[] {
+  const targets = scored?.scoring?.targets ?? [];
+  if (!targets.length) {
+    return results.map(({ name, result, note }) => {
+      if (!result) throw refuse('results_mismatch', 'Give each row of results its result.');
+      return { name, result, ...(note ? { note } : {}) };
+    });
+  }
+  const ids = results.map(row => row.id);
+  if (new Set(ids).size !== ids.length || ids.length !== targets.length || targets.some(target => !ids.includes(target.id))) {
+    throw refuse('results_mismatch', `Fixed checks score this round, so results needs one row for each examined point, with its id: ${targets.map(target => target.id).join(', ')}.`);
+  }
+  return results.map(row => {
+    const target = targets.find(item => item.id === row.id)!;
+    if (row.result && row.result !== target.result) throw refuse('results_mismatch', `The server scores ${target.id} as ${target.result}. Leave result out of the rows of this round.`);
+    return { id: target.id, name: row.name, result: target.result, ...(row.note ? { note: row.note } : {}), ...(target.checks ? { checks: target.checks.map(check => ({ ...check })) } : {}) };
+  });
+}
+
 /** Checks the closing message against the round it describes, so the card cannot contradict the record. */
-export function checkMessage(input: CloseoutInput, round: { passed: boolean } | null, declared: readonly { id: string }[]) {
+export function checkMessage(input: CloseoutInput, round: Pick<CheckedRound, 'passed' | 'scored'> | null, declared: readonly { id: string }[]) {
   const { topic, attempt, message, verdict } = input, { domain } = topic;
   if ((attempt === undefined) === (input.ungraded === undefined)) throw refuse('provide_attempt_or_ungraded', 'Send attempt for a graded round, or ungraded for one that cannot be graded.');
   if (DRAWN.has(domain) && (input.canvas === undefined) !== input.canvas_unavailable) throw refuse('canvas_required', 'Send canvas with its snapshot receipt, or set canvas_unavailable.');
@@ -50,19 +76,23 @@ export function checkMessage(input: CloseoutInput, round: { passed: boolean } | 
     if (!UNGRADED.has(domain) || input.primer || verdict || input.notes.length || message.best_solution || message.criteria.length) {
       throw refuse('ungraded_round_mismatch', 'Only an SD Blocks round can end ungraded. It has no notes, criteria, verdict or best solution.');
     }
+    if (input.appeal) throw refuse('appeal_mismatch', 'A round that cannot be graded has no check to dispute.');
     if (!message.results.some(row => row.result === 'not_assessed')) throw refuse('ungraded_round_mismatch', 'An ungraded round needs a point marked not_assessed.');
     return;
   }
   if (message.results.some(row => row.result === 'not_assessed')) throw refuse('results_mismatch', 'A graded round cannot have a point that was not assessed.');
   if (!message.results.length && !message.result_line) throw refuse('results_mismatch', 'Send results, or result_line for an Algorithm attempt.');
-  if (attempt.points) {
+  const rows = resultRows(message.results, round.scored);
+  if (round.scored?.points) {
     const count = (rows: readonly { result: string }[]) => rows.map(row => row.result).sort().join();
-    if (count(attempt.points) !== count(message.results)) throw refuse('results_mismatch', 'results must show each recorded point with its result.');
+    if (count(round.scored.points) !== count(rows)) throw refuse('results_mismatch', 'results must show each recorded point with its result.');
   }
   if (input.primer) {
     if (!UNGRADED.has(domain) || attempt.criteria.find(item => item.id === 'no_substantive_help')?.met !== false) throw refuse('primer_mismatch', 'A primer is an SD Blocks round and never meets no_substantive_help.');
   } else {
-    const ids = message.criteria.map(item => item.id);
+    // The server writes the text of a criterion it decides, so the message may leave that one out.
+    const decided = Object.keys(round.scored?.scoring?.criteria ?? {}), given = message.criteria.map(item => item.id);
+    const ids = [...given, ...decided.filter(id => !given.includes(id))];
     if (new Set(ids).size !== ids.length || ids.length !== declared.length || declared.some(item => !ids.includes(item.id))) throw refuse('criteria_mismatch', 'message.criteria needs one text for each pass criterion.');
   }
   if (JUDGED.has(domain) ? round.passed && verdict === undefined : verdict !== undefined) throw refuse('verdict_mismatch', 'Send verdict only for an Algorithm attempt; one that is ready to pass requires it.');
@@ -94,8 +124,47 @@ export function noteLabel(path: string) {
   return `${kind}: ${name}`;
 }
 
+/** The criteria in the message's order, with the server's own text and marks for those it decided. */
+function criteriaRows(message: CloseoutInput['message'], { criteria, scoring }: ScoredAttempt) {
+  const decided = scoring?.criteria ?? {}, open = Object.entries(decided).filter(([id]) => !message.criteria.some(item => item.id === id)).map(([id, text]) => ({ id, text }));
+  return [...message.criteria, ...open].map(({ id, text }) => ({ text: decided[id] ?? text, met: criteria.find(item => item.id === id)!.met }));
+}
+
+const word = (met: boolean) => met ? 'yes' : 'no';
+/**
+ * Marks what this preview judges differently from the one before it, so that no
+ * check changes unseen. With `appeal`, only the disputed check may change.
+ */
+export function markChanges(card: CloseoutCard, prior: CloseoutCard | undefined, appeal: CloseoutInput['appeal']) {
+  const before = new Map((prior?.results ?? []).flatMap(row => row.id ? [[row.id, row] as const] : []));
+  const disputed = appeal && card.results.find(row => row.id === appeal.point)?.checks?.find(check => check.id === appeal.check);
+  if (appeal && (!disputed || !before.get(appeal.point)?.checks?.some(check => check.id === appeal.check))) {
+    throw refuse('appeal_mismatch', 'appeal names a check that the last preview of this attempt did not show. Leave appeal out, or name the point and check the learner disputed.');
+  }
+  if (appeal && prior!.completed_on !== card.completed_on) throw refuse('appeal_mismatch', `An appeal keeps the date of the round: ${prior!.completed_on}.`);
+  const others: string[] = [];
+  const results = card.results.map(row => {
+    const old = row.id ? before.get(row.id) : undefined;
+    if (!old) return row;
+    if (!row.checks || !old.checks) {
+      if (row.result === old.result) return row;
+      others.push(row.id!);
+      return { ...row, mark: `Was ${old.result.replace('_', ' ')}` };
+    }
+    return { ...row, checks: row.checks.map(check => {
+      const last = old.checks!.find(item => item.id === check.id), changed = last !== undefined && last.met !== check.met, reworded = last !== undefined && last.evidence !== check.evidence;
+      if (check === disputed) return { ...check, mark: `Judged again: ${changed ? 'was' : 'still'} ${word(last!.met)}` };
+      if (!changed && !reworded) return check;
+      others.push(`${row.id}/${check.id}`);
+      return { ...check, mark: changed ? `Changed: was ${word(last.met)}` : 'New evidence text' };
+    }) };
+  });
+  if (appeal && others.length) throw refuse('appeal_mismatch', `Only ${appeal.point}/${appeal.check} may change in an appeal. Send the earlier judgment and evidence for ${others.join(', ')}.`);
+  return { ...card, results };
+}
+
 export function buildCard(input: CloseoutInput, round: CheckedRound, files: CloseoutFile[]): CloseoutCard {
-  const { topic, attempt, message, primer, continues, canvas_unavailable } = input;
+  const { topic, attempt, message, primer, continues, canvas_unavailable } = input, results = resultRows(message.results, round.scored);
   const pending = input.verdict === 'awaiting' && !round.recorded;
   const heading: Heading = !attempt ? 'not_graded' : primer ? 'learned' : pending ? 'pending' : round.passed ? 'pass' : 'fail';
   const schedule: CloseoutCard['schedule'] = !attempt ? { state: 'unchanged', next_review: round.next_review }
@@ -109,17 +178,18 @@ export function buildCard(input: CloseoutInput, round: CheckedRound, files: Clos
   // A reflection is stored with the record, which is written once.
   const recordable = attempt !== undefined && !round.archived && !round.recorded;
   return { heading, title: topic.title.trim(), item_id: topic.id, attempt_id: attempt?.attempt_id ?? input.ungraded!.attempt_id, domain: topic.domain,
-    schedule, completed_on: attempt?.completed_on ?? null, results: message.results, result_line: message.result_line ?? null,
+    schedule, completed_on: attempt?.completed_on ?? null, results, notice: round.scored?.scoring?.notice ?? null, result_line: message.result_line ?? null,
     criteria: !attempt ? [] : primer ? [{ text: 'Taught in this session', met: null }]
-      : message.criteria.map(({ id, text }) => ({ text, met: attempt.criteria.find(item => item.id === id)!.met })),
+      : criteriaRows(message, round.scored!),
     fix_next_time: message.fix_next_time, best_solution: solution ? { markdown: solution.markdown, show } : null,
     files, canvas_unavailable, continues,
-    buttons: { save, not_accepted: pending, show_solution: solution !== undefined && show === 'on_request', reflection: recordable, changes: attempt !== undefined, finish: !attempt } };
+    buttons: { save, not_accepted: pending, show_solution: solution !== undefined && show === 'on_request', reflection: recordable, changes: attempt !== undefined, dispute: attempt !== undefined && !round.recorded && results.some(row => row.checks), finish: !attempt } };
 }
 
 const RESULT = { mastered: '✅ Mastered', partial: '⚠️ Partial', weak: '❌ Weak', not_assessed: '➖ Not assessed' };
 const HEADING: Record<Heading, string> = { pass: '✅ PASS', fail: '❌ FAIL', learned: '📘 LEARNED', not_graded: '⏸ NOT GRADED', pending: '⏳ PASS once Accepted' };
-const cell = (text: string) => text.replace(/\s+/gu, ' ').replaceAll('|', '\\|');
+const line = (text: string) => text.replace(/\s+/gu, ' ').trim();
+const cell = (text: string) => line(text).replaceAll('|', '\\|');
 
 /** The same closing message as text, for a client that shows no card. A held-back solution is left out. */
 export function closingMarkdown(card: CloseoutCard) {
@@ -129,8 +199,14 @@ export function closingMarkdown(card: CloseoutCard) {
   const parts = [`### ${HEADING[card.heading]} · ${card.title} · ${next}`];
   if (card.result_line) parts.push(card.result_line);
   if (card.results.length) {
-    parts.push(['| Item | Result |', '| --- | --- |', ...card.results.map(row => `| ${cell(row.name)} | ${RESULT[row.result]}${row.note ? `: ${cell(row.note)}` : ''} |`)].join('\n'));
+    parts.push(['| Item | Result |', '| --- | --- |', ...card.results.map(row => `| ${cell(row.name)} | ${RESULT[row.result]}${row.note ? `: ${cell(row.note)}` : ''}${row.mark ? ` (${row.mark})` : ''} |`)].join('\n'));
   }
+  const checked = card.results.filter(row => row.checks);
+  if (checked.length) {
+    parts.push(checked.map(row => `**Checks: ${line(row.name)}**\n${row.checks!.map(check =>
+      `- ${check.met ? '✅ Yes' : '❌ No'} \`${check.id}\` ${line(check.text)}${check.mark ? ` **(${check.mark})**` : ''}\n  - Evidence: ${line(check.evidence)}`).join('\n')}`).join('\n\n'));
+  }
+  if (card.notice) parts.push(card.notice);
   if (card.criteria.length) parts.push(card.criteria.map(({ text, met }) => met === null ? text : `${text} ${met ? '✅' : '❌'}`).join(' · '));
   if (card.fix_next_time.length) parts.push(`**⚠️ Fix next time**\n${card.fix_next_time.map(fix => `- ${fix}`).join('\n')}`);
   if (card.best_solution?.show === 'now') parts.push(`**💡 Best solution**\n\n${card.best_solution.markdown}`);

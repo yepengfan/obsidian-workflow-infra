@@ -10,7 +10,7 @@ import type { Settings } from './config.js';
 import { NoteError } from './paths.js';
 import type { NoteStore, NoteWriter } from './note-store.js';
 import { OperationError, PracticeError } from './errors.js';
-import { CANVAS_REVIEW_PREFIX, DESIGN_PROFILE, type PracticeDomain, domainSchema, practiceDomains, practiceNoteDomain, validatePracticeWritePath } from './practice-domains.js';
+import { BLOCK_CHECKS, CANVAS_REVIEW_PREFIX, DESIGN_PROFILE, type PracticeDomain, domainSchema, practiceDomains, practiceNoteDomain, validatePracticeWritePath } from './practice-domains.js';
 import { deepDiveResultSchema } from './deep-dives.js';
 import { designSessionTemplate, designSessionSchema } from './design-session.js';
 import { conceptObservationSchema, designOutline, mergeAttemptObservations, parseObservations, renderProfile, upsertObservations, type StoredObservation } from './design-profile.js';
@@ -18,8 +18,9 @@ import { readDesignCanvas, parseScene, writeDesignCanvas } from './design-canvas
 import { attemptIdSchema, conceptIdSchema, dateSchema, reviewSummarySchema as summarySchema, slugSchema } from './practice-schema.js';
 import { parsePracticeNote, PracticeNotes } from './practice-note.js';
 import type { ReviewIndex, SessionIndex } from './review-index.js';
-import { blockPointResultSchema, blockTemplateSchema } from './sd-blocks.js';
-import type { ModuleAttempt, PracticeModule, SavedRounds } from './practice-module.js';
+import { RoundLocks } from './round-locks.js';
+import { type blockChecksSchema, blockTemplateSchema, submittedPointSchema } from './sd-blocks.js';
+import type { ModuleAttempt, PracticeModule, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { practiceModules } from './practice-modules.js';
 import type { SdBlocksModule } from './sd-blocks-module.js';
 import { parseHistory } from './srs/history.js';
@@ -40,7 +41,7 @@ export const recordReviewSchema = z.strictObject({ id: slugSchema, revision: rev
   completed_on: dateSchema, submission: text.optional(), observations: text.optional(),
   concept_observations: z.array(conceptObservationSchema).max(20).optional(),
   // The points one attempt examined, two or three, not every point of a block, so this does not follow the block map's maximum.
-  points: z.array(blockPointResultSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional(),
+  points: z.array(submittedPointSchema).min(1).max(8).optional(), placement: z.boolean().optional(), problem: slugSchema.optional(),
   deep_dives: z.array(deepDiveResultSchema).max(20).optional() });
 export const finishRoundSchema = z.strictObject({
   topic: addReviewSchema, attempt: recordReviewSchema.omit({ id: true, revision: true }),
@@ -68,7 +69,7 @@ export class Practice {
   constructor(private readonly store: NoteStore, private readonly index: ReviewIndex & SessionIndex, private readonly settings: Pick<Settings, 'prefix' | 'practice' | 'limits'>,
     private readonly signal: AbortSignal, private readonly dependencies: { writer?: NoteWriter; now?: () => Date } = {}) {
     this.notes = new PracticeNotes(store, settings.prefix, signal, settings.limits.practiceNoteBytes, settings.practice.writesEnabled ? dependencies.writer : undefined);
-    ({ modules: this.modules, sdBlocks: this.sdBlocks, systemDesign: this.systemDesign } = practiceModules({ read: path => this.read(path),
+    ({ modules: this.modules, sdBlocks: this.sdBlocks, systemDesign: this.systemDesign } = practiceModules({ read: path => this.read(path), optional: path => this.optional(path),
       notesIn: prefix => this.notesIn(prefix), activeReviews: domain => this.index.activeReviews(domain, this.signal),
       item: async id => {
         const note = await this.items.note(id, true);
@@ -78,7 +79,8 @@ export class Practice {
       pullForward: (id, domain, day, signalDate) => this.items.pullForward(id, domain, day, signalDate),
       available: async domain => {
         try { await this.workflows.config(domain); return true; } catch { this.signal.throwIfAborted(); return false; }
-      } }, { finishedSessions: () => this.index.finishedSessions(this.signal) }));
+      } }, { finishedSessions: () => this.index.finishedSessions(this.signal) },
+    { store: new RoundLocks({ optional: path => this.optional(path), put: (path, value) => this.notes.put(path, value) }), canLock: settings.practice.writesEnabled && dependencies.writer !== undefined }));
     const checks = Object.fromEntries(Object.entries(this.modules).flatMap(([domain, module]) => module.check ? [[domain, () => module.check!()]] : []));
     this.workflows = new PracticeWorkflow(settings.practice, path => this.read(path), dependencies.now ?? (() => new Date()), signal, checks);
     this.items = new ReviewItems({
@@ -95,6 +97,16 @@ export class Practice {
   read(path: string) {
     return this.notes.read(path);
   }
+  /**
+   * A note's text, or undefined when it does not exist. The store answers a missing note and a failed read
+   * alike, so only a listing that succeeds and lacks the note counts as missing.
+   */
+  private async optional(path: string) {
+    try { return (await this.read(path)).text; } catch (error) {
+      if (!(error instanceof NoteError) || error.code !== 'note_unavailable' || (await this.notesIn(path)).includes(path)) throw error;
+      return undefined;
+    }
+  }
   /** Vault paths of the notes directly inside a folder, or starting with a name prefix. */
   private async notesIn(prefix: string) {
     const paths: string[] = [];
@@ -106,6 +118,13 @@ export class Practice {
     } while (cursor);
     return paths;
   }
+  /** The attempt as it is judged and recorded: a module may work out some of its results itself. */
+  private async score(domain: PracticeDomain, itemId: string, attempt: SubmittedAttempt): Promise<ScoredAttempt> {
+    const module = this.modules[domain];
+    if (module?.score) return module.score(itemId, attempt, () => this.passCriteria(domain));
+    if (attempt.points?.length) throw new PracticeError('unsupported_practice_domain');
+    return { criteria: attempt.criteria, points: undefined };
+  }
   /**
    * Checks a new attempt's module fields with its module's hook, which returns
    * the history section to record. A module without the hook refuses them.
@@ -113,7 +132,7 @@ export class Practice {
   private async checkAttempt(domain: PracticeDomain, itemId: string, attempt: ModuleAttempt) {
     const module = this.modules[domain];
     if (!module?.attempt) {
-      if (attempt.points?.length || attempt.problem !== undefined || attempt.deep_dives !== undefined) throw new PracticeError('unsupported_practice_domain');
+      if (attempt.problem !== undefined || attempt.deep_dives !== undefined) throw new PracticeError('unsupported_practice_domain');
       return undefined;
     }
     await this.workflows.config(domain);
@@ -183,13 +202,15 @@ export class Practice {
     if (input.concept_observations?.length) throw new PracticeError('use_practice_finish_round_for_evidence');
     const current = await this.items.note(input.id);
     const domain = domainSchema.parse(current.item.domain);
-    // A retry of a recorded attempt returns it unchanged, so only a new attempt is checked.
-    const details = current.item.attempt_ids.includes(input.attempt_id) ? undefined
-      // A standalone review carries no evidence, so evidence-based module checks do not apply.
-      : await this.checkAttempt(domain, input.id, { ...input, concept_ids: current.item.concept_ids, concept_observations: undefined });
-    const recorded = await this.recordChecked(input, details, STANDALONE_SESSION);
-    return { ...recorded, ...await this.coverage(domain, input.id, input.attempt_id) };
+    // A retry of a recorded attempt returns it unchanged, so only a new attempt is scored and checked.
+    const scored = current.item.attempt_ids.includes(input.attempt_id) ? undefined : await this.score(domain, input.id, input);
+    // A standalone review carries no evidence, so evidence-based module checks do not apply.
+    const details = scored && await this.checkAttempt(domain, input.id, { ...input, ...scored, concept_ids: current.item.concept_ids, concept_observations: undefined });
+    const recorded = await this.recordChecked({ ...input, criteria: scored?.criteria ?? input.criteria }, details, STANDALONE_SESSION);
+    return { ...recorded, ...this.notice(scored), ...await this.coverage(domain, input.id, input.attempt_id) };
   }
+  /** Tells the caller that some targets were judged without their fixed checks. */
+  private notice(scored?: ScoredAttempt) { return scored?.scoring?.notice ? { scoring_notice: scored.scoring.notice } : {}; }
   /**
    * What the saved rounds of an item have examined, for the result of a
    * confirmed save. The save stands even when this cannot be worked out or
@@ -233,14 +254,14 @@ export class Practice {
    * Records an attempt whose module fields were already checked, with their history section. `session` names
    * where it was finished from; a standalone review records `STANDALONE_SESSION`, so every new attempt has one.
    */
-  private recordChecked(input: z.infer<typeof recordReviewSchema>, details: string | undefined, session: string, expected?: RoundOutcome) {
+  private recordChecked(input: Omit<z.infer<typeof recordReviewSchema>, 'points' | 'criteria'> & Pick<ScoredAttempt, 'criteria'>, details: string | undefined, session: string, expected?: RoundOutcome) {
     const { id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, problem } = input;
     return this.items.record({ id, revision, attempt_id, reflection, completed_on, criteria, submission, observations, placement, details, session, subject: problem, expected });
   }
   async finishRound(input: z.infer<typeof finishRoundSchema>) {
-    const recorded = await this.recordRound(input);
+    const { recorded, scored } = await this.recordScored(input);
     const extra = await this.completeRound(input);
-    return { ...recorded, attempt_id: input.attempt.attempt_id, verified: true, ...extra, ...await this.coverage(input.topic.domain, input.topic.id, input.attempt.attempt_id) };
+    return { ...recorded, attempt_id: input.attempt.attempt_id, verified: true, ...extra, ...this.notice(scored), ...await this.coverage(input.topic.domain, input.topic.id, input.attempt.attempt_id) };
   }
 
   /**
@@ -252,7 +273,9 @@ export class Practice {
     if (attempt.completed_on > this.today()) throw new PracticeError('review_date_is_in_future');
     if (topic.domain === 'system-design' && !progress_path) throw new PracticeError('session_progress_required');
     // Judge before binding the session or creating the item, so a mismatched judgment writes nothing.
-    judge((await this.workflows.config(topic.domain)).policy!.pass_criteria, attempt.criteria);
+    const { pass_criteria } = (await this.workflows.config(topic.domain)).policy!;
+    const scored = await this.score(topic.domain, topic.id, attempt);
+    judge(pass_criteria, scored.criteria);
     // A retry of a recorded attempt re-verifies it without checking it against a map that may have changed.
     const existing = this.modules[topic.domain]?.attempt ? await this.existingItem(topic.id) : null;
     // An empty concept list takes the topic's, as registration below does.
@@ -261,12 +284,12 @@ export class Practice {
     // Module checks judge the round's evidence as the session will store it.
     let evidence: StoredObservation[] | undefined;
     const check = async (concepts: readonly string[]) => {
-      try { return await this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: evidence }); }
+      try { return await this.checkAttempt(topic.domain, topic.id, { ...attempt, ...scored, concept_ids: concepts, concept_observations: evidence }); }
       catch (error) {
         // An exact, already confirmed registration may predate the coverage rule; without its evidence the
         // check skips that rule and still returns the section to record.
         if (session?.metadata.confirmed_registration && error instanceof PracticeError && error.code === 'core_assessment_incomplete') {
-          return this.checkAttempt(topic.domain, topic.id, { ...attempt, concept_ids: concepts, concept_observations: undefined });
+          return this.checkAttempt(topic.domain, topic.id, { ...attempt, ...scored, concept_ids: concepts, concept_observations: undefined });
         }
         throw error;
       }
@@ -296,31 +319,41 @@ export class Practice {
       evidence = mergeAttemptObservations(body, attempt.concept_observations ?? [], attempt.attempt_id, attempt.completed_on).attempt;
       session = { note, metadata, body, tags };
     }
-    return { concept_ids, recorded, session, check, details: recorded ? undefined : await check(concept_ids) };
+    return { scored, concept_ids, recorded, session, check, details: recorded ? undefined : await check(concept_ids) };
   }
 
   /**
    * Checks a round and works out what recording it now would give, without writing anything. A recorded
-   * attempt returns `recorded` with the result it was given then.
+   * attempt returns `recorded` with the result it was given then. `scored` holds the results as judged.
    */
   async previewRound(input: z.infer<typeof finishRoundSchema>, progress?: string) {
     const { topic, attempt } = input;
-    await this.checkRound(input, progress);
+    const { scored } = await this.checkRound(input, progress);
     const existing = await this.existingItem(topic.id);
     if (!existing) await this.modules[topic.domain]?.add?.(topic.id);
-    return this.expectedRound(topic, attempt);
+    const round = await this.items.expected(topic, { ...attempt, criteria: scored.criteria });
+    if (round.recorded && scored.scoring?.targets.length) await this.checkRecorded(topic, attempt.attempt_id, round.passed, scored);
+    return { ...round, scored };
+  }
+  /** A recorded round that its module scored cannot be shown with other results than the saved ones. */
+  private async checkRecorded({ id, domain }: z.infer<typeof addReviewSchema>, attemptId: string, passed: boolean, scored: ScoredAttempt) {
+    const { history, current } = await this.savedRounds(id, attemptId), entry = history[current];
+    if (entry?.passed !== passed || !this.modules[domain]?.records?.(entry, scored)) {
+      throw new PracticeError('attempt_already_recorded', undefined, 'The round is already recorded with other results, so its judgment cannot change any more. Send it as it was saved.');
+    }
   }
 
   /** What recording the attempt now would give, from the item alone. */
   async expectedRound(topic: z.infer<typeof addReviewSchema>, attempt: z.infer<typeof finishRoundSchema>['attempt']) {
-    return this.items.expected(topic, attempt);
+    return this.items.expected(topic, { ...attempt, criteria: (await this.score(topic.domain, topic.id, attempt)).criteria });
   }
 
   /** The first part of finishing a round: registers its item and records the attempt, once. `expected` refuses a different outcome. */
-  async recordRound(input: z.infer<typeof finishRoundSchema>, expected?: RoundOutcome) {
+  async recordRound(input: z.infer<typeof finishRoundSchema>, expected?: RoundOutcome) { return (await this.recordScored(input, expected)).recorded; }
+  private async recordScored(input: z.infer<typeof finishRoundSchema>, expected?: RoundOutcome) {
     const { topic, attempt, progress_path } = input;
     const checked = await this.checkRound(input);
-    const { concept_ids, recorded, session, check } = checked;
+    const { scored, concept_ids, recorded, session, check } = checked;
     let details = checked.details;
     // Claim an unconfirmed session before registering anything: the conditional write is the session's lock,
     // so of two finishes racing on it only one registers an item. A claim without confirmed_registration
@@ -346,7 +379,7 @@ export class Practice {
       await this.notes.put(progress_path, serialize({ ...claimed.metadata, confirmed_registration: { topic, attempt } }, unconfirmed.body), claimed.revision);
     }
     if (!current.item.attempt_ids.includes(attempt.attempt_id)) {
-      await this.recordChecked({ ...attempt, id: topic.id, revision: current.revision }, details, progress_path ?? STANDALONE_SESSION, expected);
+      await this.recordChecked({ ...attempt, criteria: scored.criteria, id: topic.id, revision: current.revision }, details, progress_path ?? STANDALONE_SESSION, expected);
     }
     const verified = await this.items.note(topic.id);
     // Of calls racing on one attempt id, the item's conditional write records exactly one with its session; the
@@ -356,7 +389,7 @@ export class Practice {
     if (progress_path && owner !== progress_path && !(owner === undefined && recorded)) throw new PracticeError('attempt_already_recorded');
     if (!verified.item.attempt_ids.includes(attempt.attempt_id) ||
       (verified.item.status === 'active' && !verified.item.next_review)) throw new PracticeError('registration_verification_failed');
-    return summarySchema.parse(verified.item);
+    return { recorded: summarySchema.parse(verified.item), scored };
   }
 
   /**
@@ -383,7 +416,7 @@ export class Practice {
       } else if (!tags.includes('system-design/done')) throw new PracticeError('session_round_mismatch');
     }
     const finish = this.modules[topic.domain];
-    return finish?.finish ? finish.finish(topic.id, { ...attempt, concept_observations: stored }) : {};
+    return finish?.finish ? finish.finish(topic.id, { ...attempt, points: undefined, concept_observations: stored }) : {};
   }
 
   /** A recorded attempt's result as its item holds it now, with its coverage; null when it is not recorded. */
@@ -471,6 +504,8 @@ export class Practice {
 
   async readNote(path: string) {
     const domain = practiceNoteDomain(path);
+    // The checks belong to `blockChecks`, which returns them only for a round whose answer is submitted.
+    if (path === BLOCK_CHECKS) throw new PracticeError('block_checks_private', undefined, 'Use practice_block_checks for the checks of a round, after the learner has submitted the answer.');
     try { await this.workflows.config(domain); } catch (error) {
       // A usable module may read notes of another domain it depends on, such as SD Blocks reading the notes its map links.
       if (!(await this.moduleReads(domain, path))) throw error;
@@ -504,6 +539,11 @@ export class Practice {
   async blockTemplate(input: z.infer<typeof blockTemplateSchema>) {
     await this.workflows.config('sd-blocks');
     return this.sdBlocks.template(input);
+  }
+  /** The checks locked for a round, once its reviewed drawing is stored or the caller says it cannot be. */
+  async blockChecks(input: z.infer<typeof blockChecksSchema>) {
+    await this.workflows.config('sd-blocks');
+    return this.sdBlocks.checks(input, async path => await this.optional(this.reviewPath(path)) !== undefined);
   }
 
   async designCanvas(path: string) {

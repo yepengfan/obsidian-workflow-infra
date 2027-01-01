@@ -38,6 +38,8 @@ export const DESIGN_COACHING_LOG = practiceDomains['system-design'].root + 'Log/
 export const DESIGN_PROFILE = practiceDomains['system-design'].root + 'Profile.md';
 /** The block map: read-only for the server, maintained by the learner. */
 export const BLOCK_MAP = practiceDomains['system-design'].root + 'Blocks.md';
+/** The fixed checks of the blocks' points: read-only for the server, and private until a round is judged. */
+export const BLOCK_CHECKS = practiceDomains['system-design'].root + 'Block Checks.md';
 
 export function practiceDocuments(domain: PracticeDomain) {
   const definition = practiceDomains[domain];

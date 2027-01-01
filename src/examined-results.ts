@@ -32,7 +32,7 @@ export function renderExamined(heading: string, answers: readonly ExaminedAnswer
 }
 
 /** The answers one entry recorded, read only from the module's own section, before any learner text. */
-function entryAnswers(heading: string, entry: HistoryEntry) {
+export function recordedAnswers(heading: string, entry: HistoryEntry): ExaminedAnswer[] {
   // A legacy entry predates these sections, so a matching heading in it is learner text.
   if (entry.unmet === null) return [];
   const marker = `\n#### ${heading}\n`;
@@ -41,8 +41,8 @@ function entryAnswers(heading: string, entry: HistoryEntry) {
   if (start < 0 || (learnerText >= 0 && learnerText < start)) return [];
   const rest = entry.text.slice(start + marker.length);
   const end = rest.search(/^#{1,4} /mu);
-  return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^- (mastered|partial|weak) `([a-z0-9-]+)`: /gmu)]
-    .map(match => ({ id: match[2]!, result: match[1] as ExaminedResult }));
+  return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^- (mastered|partial|weak) `([a-z0-9-]+)`: (.*)$/gmu)]
+    .map(match => ({ id: match[2]!, result: match[1] as ExaminedResult, evidence: match[3]! }));
 }
 
 export interface Examined<Target> {
@@ -58,7 +58,7 @@ export interface ExaminedRound { readonly date: string; readonly answers: readon
 
 /** What each round of a history recorded under the module's `heading`. */
 export const examinedRounds = (heading: string, history: readonly HistoryEntry[]): ExaminedRound[] =>
-  history.map(entry => ({ date: entry.date, answers: entryAnswers(heading, entry) }));
+  history.map(entry => ({ date: entry.date, answers: recordedAnswers(heading, entry) }));
 
 /** Counts each target over the rounds, in the targets' given order; `mastered` counts only its mastered rounds, `lastEntry` is its latest round, or -1. */
 function tally<Target extends { readonly id: string }>(targets: readonly Target[], rounds: readonly ExaminedRound[]) {
