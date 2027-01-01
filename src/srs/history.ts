@@ -50,6 +50,14 @@ export function renderEntry(input: { date: string; round: number; passed: boolea
   return entry;
 }
 
+/** Whether an entry `renderEntry` wrote holds exactly this reflection. */
+export function holdsReflection({ text }: HistoryEntry, reflection: string) {
+  const first = /^#### (My reflection|Submission|Feedback)\n\n/mu.exec(text);
+  if (first?.[1] !== 'My reflection') return false;
+  const rest = text.slice(first.index + first[0].length);
+  return rest.startsWith(`${reflection}\n`) && /^(?:\s*$|\n#### (?:Submission|Feedback)\n)/u.test(rest.slice(reflection.length + 1));
+}
+
 const HEADING = /^### (\d{4}-\d{2}-\d{2}) · (?:Round (\d+)|第 (\d+) 轮)[ \t]*\n\s*\*\*([^*\n]+)\*\* · /gmu;
 const CRITERION = /^- (Met|Not met) `([a-z0-9_]+)`: /gmu;
 const CRITERIA_BLOCK = '\n#### Pass criteria\n';

@@ -23,18 +23,19 @@ describe('closeout through the built Lambda', () => {
 
   it('offers the card to clients, with the two card tools marked as such', async () => {
     const { tools } = await client.listTools(), find = (name: string) => tools.find(tool => tool.name === name)!;
-    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v3.html' } });
+    expect(find('practice_closeout_preview')._meta).toMatchObject({ ui: { resourceUri: 'ui://practice/closeout-v4.html' } });
     for (const name of ['practice_closeout_commit', 'practice_closeout_status']) expect(find(name)._meta).toMatchObject({ ui: { visibility: ['app'] }, 'openai/widgetAccessible': true });
     expect(find('practice_closeout_status').annotations).toMatchObject({ readOnlyHint: true });
     // An older tool catalog still names an earlier page, and gets the same one.
-    const pages = await Promise.all([1, 2, 3].map(async version => (await client.readResource({ uri: `ui://practice/closeout-v${version}.html` })).contents[0] as { mimeType: string; text: string }));
-    expect(pages.map(({ mimeType, text }) => [mimeType, text === pages[2]!.text])).toEqual(pages.map(() => ['text/html;profile=mcp-app', true]));
+    const pages = await Promise.all([1, 2, 3, 4].map(async version => (await client.readResource({ uri: `ui://practice/closeout-v${version}.html` })).contents[0] as { mimeType: string; text: string }));
+    expect(pages.map(({ mimeType, text }) => [mimeType, text === pages[3]!.text])).toEqual(pages.map(() => ['text/html;profile=mcp-app', true]));
     const page = pages[0]!.text, code = /<script type="module">([\s\S]*)<\/script>/u.exec(page)![1]!;
     expect(() => new Script(code)).not.toThrow(); expect(page).not.toMatch(/innerHTML|localStorage/u);
   });
 
   it('previews and saves a System Design round, then leaves the text flow working', async () => {
-    const preview = await call('practice_closeout_preview', dated(designRound(store, await stage(sessionCanvas))));
+    const preview = await call('practice_closeout_preview', dated(designRound(store, await stage(sessionCanvas), [], { attempt: { reflection: 'Private reflection' } })));
+    expect(preview.structuredContent).toMatchObject({ card: { reflection: 'Private reflection' } });
     expect(preview.isError, preview.content[0]?.text).toBeFalsy();
     const { preview_id } = preview.structuredContent;
     let result = await call('practice_closeout_commit', { preview_id }), calls = 1;

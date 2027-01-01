@@ -26,14 +26,16 @@ export interface CloseoutCard {
   criteria: { text: string; met: boolean | null }[];
   fix_next_time: string[];
   best_solution: { markdown: string; show: 'now' | 'on_request' | 'after_save' } | null;
+  /** The learner's own words exactly as the record holds them or will hold them: plain text, never markup. */
+  reflection: string | null;
   files: CloseoutFile[];
   canvas_unavailable: boolean;
   continues: boolean;
   buttons: { save: string | null; not_accepted: boolean; show_solution: boolean; reflection: boolean; changes: boolean; dispute: boolean; finish: boolean };
 }
 
-/** The round as checked against its item: `outcome` only when it can be recorded now, `scored` only when it is graded. */
-export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; scored?: ScoredAttempt }
+/** The round as checked against its item: `outcome` only when it can be recorded now, `scored` only when it is graded, `reflection` only when its record has it or will have it. */
+export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; scored?: ScoredAttempt; reflection?: string }
 
 const refuse = (code: string, guidance: string) => new PracticeError(code, undefined, guidance);
 
@@ -182,7 +184,7 @@ export function buildCard(input: CloseoutInput, round: CheckedRound, files: Clos
     criteria: !attempt ? [] : primer ? [{ text: 'Taught in this session', met: null }]
       : criteriaRows(message, round.scored!),
     fix_next_time: message.fix_next_time, best_solution: solution ? { markdown: solution.markdown, show } : null,
-    files, canvas_unavailable, continues,
+    reflection: round.reflection ?? null, files, canvas_unavailable, continues,
     buttons: { save, not_accepted: pending, show_solution: solution !== undefined && show === 'on_request', reflection: recordable, changes: attempt !== undefined, dispute: attempt !== undefined && !round.recorded && results.some(row => row.checks), finish: !attempt } };
 }
 
@@ -190,6 +192,11 @@ const RESULT = { mastered: '✅ Mastered', partial: '⚠️ Partial', weak: '❌
 const HEADING: Record<Heading, string> = { pass: '✅ PASS', fail: '❌ FAIL', learned: '📘 LEARNED', not_graded: '⏸ NOT GRADED', pending: '⏳ PASS once Accepted' };
 const line = (text: string) => text.replace(/\s+/gu, ' ').trim();
 const cell = (text: string) => line(text).replaceAll('|', '\\|');
+/** Text as it is, in a fence that no line of it can close. */
+function verbatim(text: string) {
+  const fence = '`'.repeat(Math.max(2, ...[...text.matchAll(/`+/gu)].map(run => run[0].length)) + 1);
+  return `${fence}text\n${text}\n${fence}`;
+}
 
 /** The same closing message as text, for a client that shows no card. A held-back solution is left out. */
 export function closingMarkdown(card: CloseoutCard) {
@@ -210,6 +217,7 @@ export function closingMarkdown(card: CloseoutCard) {
   if (card.criteria.length) parts.push(card.criteria.map(({ text, met }) => met === null ? text : `${text} ${met ? '✅' : '❌'}`).join(' · '));
   if (card.fix_next_time.length) parts.push(`**⚠️ Fix next time**\n${card.fix_next_time.map(fix => `- ${fix}`).join('\n')}`);
   if (card.best_solution?.show === 'now') parts.push(`**💡 Best solution**\n\n${card.best_solution.markdown}`);
+  if (card.reflection !== null) parts.push(`**💭 Your reflection**\n\n${verbatim(card.reflection)}`);
   const files = card.files.map(file => `${file.label} (${file.change})`).join(', ');
   if (files || card.canvas_unavailable) parts.push(`**📝 To save**: ${[files, card.canvas_unavailable ? 'no canvas' : ''].filter(Boolean).join(', ')}`);
   return parts.join('\n\n');

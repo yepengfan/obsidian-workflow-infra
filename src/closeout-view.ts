@@ -178,10 +178,16 @@ async function startCloseout(App) {
     const content = markdown(data.card.best_solution.markdown, open);
     return folded ? more('solution', 'Best solution', el('div', { class:'sol' }, content)) : el('section', { class:'sol' }, el('h3', null, 'Best solution'), content);
   }
+  /** Nothing can be saved from this card any more, so it must not list what it would save as if it could. */
+  const ended = () => ['closed', 'replaced', 'expired'].includes(status.state) && !status.saved.length;
+  /** The learner's own words as the record holds them: plain text, line for line. */
+  function reflection() {
+    const words = data.card.reflection;
+    return words && !ended() && !status.reflection_differs && el('section', null, el('h3', null, 'Your reflection'), el('p', { class:'words' }, words));
+  }
   function files() {
     const { card:view } = data;
-    // Nothing can be saved from this card any more, so it must not list files as if it could.
-    if (['closed', 'replaced', 'expired'].includes(status.state) && !status.saved.length) return null;
+    if (ended()) return null;
     if (!view.files.length) return view.buttons.finish && el('p', { class:'next' }, 'No canvas is available, so there is nothing to save.');
     const started = busy || status.saved.length > 0 || status.failed, next = view.files.find(file => !status.saved.includes(file.key))?.key;
     return el('section', null, el('h3', null, busy ? 'Saving' : status.state === 'saved' ? 'Saved' : started ? 'Files' : 'To save'),
@@ -194,7 +200,7 @@ async function startCloseout(App) {
           look = [unsure ? 'wait' : 'no', 't-bad', unsure ? 'Not confirmed' : 'Not saved'];
           why = FAILURES[status.failed.code] ?? 'The server refused it: ' + status.failed.code.replaceAll('_', ' ') + '.';
         } else if (started) look = ['todo', 't-idle', 'Not saved'];
-        return el('li', null, icon(look[0], look[1]), el('span', null, file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
+        return el('li', null, icon(look[0], look[1]), el('span', null, file.key === 'record' && status.reflection_differs ? 'Review record' : file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
       })), view.canvas_unavailable && view.files.length > 0 && el('p', { class:'said' }, 'Record only, no canvas.'));
   }
   const days = count => count + (count === 1 ? ' day' : ' days');
@@ -372,11 +378,11 @@ async function startCloseout(App) {
     const settled = !busy && (status.state !== 'ready' || Boolean(status.failed)), all = actions(), saved = status.state === 'saved';
     const review = inTail => [...table(), ...criteria(), fixes(), solution(folded && !inTail)];
     const after = saved && data.card.best_solution?.show === 'after_save';
-    const body = el('div', { class:'in' }, header(), banner(), saved && !busy && progress(), ...(settled ? [...(saved ? coverage() : [files()]), after && solution(folded)] : [...review(false), files(),
+    const body = el('div', { class:'in' }, header(), banner(), saved && !busy && progress(), ...(settled ? [...(saved ? coverage() : [files()]), after && solution(folded)] : [...review(false), reflection(), files(),
       data.card.best_solution?.show === 'after_save' && el('p', { class:'next' }, 'The best solution appears here after the save.')]));
     const compact = passedOn(), hint = compact && delivery === 'sending' ? 'Sending to the chat…' : said, pinned = mode === 'pinned';
     const tail = settled && el('div', { class:saved ? 'tail saved' : 'tail' }, more('review', saved ? savedLine() : solutionVisible() ? 'Result and best solution' : 'Result',
-      [saved && recordedOn(), ...table(), ...criteria(), fixes(), !after && solution(false), saved && files()]),
+      [saved && recordedOn(), ...table(), ...criteria(), fixes(), !after && solution(false), reflection(), saved && files()]),
       compact && (hint || !pinned) && el('p', { class:'said' }, hint && el('span', null, hint), !pinned && again('link')));
     const note = said && !compact && el('p', { class:'said' }, said);
     if (!pinned) {
