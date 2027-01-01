@@ -63,6 +63,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .card code{font:.9em var(--font-mono,ui-monospace,Menlo,monospace);background:var(--soft);border-radius:4px;padding:1px 4px}
 .card pre code{font:inherit;background:none;padding:0}
 .card a{color:var(--info)}
+.card .words{white-space:pre-wrap;padding:10px 12px;border-radius:8px;background:var(--soft)}
 .files{list-style:none;border-top:1px solid var(--line)}
 .files li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}
 .files svg{margin-top:2.5px}.files .st{color:var(--faint);white-space:nowrap}

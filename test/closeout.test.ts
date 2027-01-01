@@ -342,11 +342,70 @@ describe('closeout rules', () => {
     expect((await env.preview(blockRound(undefined, [], { canvas_unavailable: true, attempt: { attempt_id: 'round-2' } }))).card.buttons.save).toBeNull();
   });
 
-  it('keeps a reflection word for word', async () => {
-    const env = setup(), result = await env.preview(blockRound(await env.stage(reviewCanvas), [], { attempt: { reflection: 'My own **words**, kept.' } }));
-    expect(result.card.files.at(-1)!.label).toBe('Review record with your reflection');
-    await env.saveAll(result.preview_id);
-    expect(env.item(blockItem).body).toContain('#### My reflection\n\nMy own **words**, kept.\n');
+});
+
+describe('the learner\'s reflection', () => {
+  const words = '  First **line**, <b>not bold</b> | 🧭\n\n- a list line\n```\n### Not a heading\n````\n#### Feedback\nlast line  ';
+  const round = async (env: ReturnType<typeof setup>, reflection?: string) => blockRound(await env.stage(reviewCanvas), [], { attempt: { reflection } });
+  /** The same attempt saved by the text flow. */
+  const inChat = ({ topic, attempt }: CloseoutInput, reflection?: string) => ({ topic, attempt: { ...attempt!, reflection, observations: 'Saved in chat' } });
+
+  it('is shown exactly as it is recorded, before the save and after it', async () => {
+    const env = setup(), result = await env.preview(await round(env, words));
+    expect(result.card).toMatchObject({ reflection: words }); expect(result.card.files.at(-1)!.label).toBe('Review record with your reflection');
+    expect(await env.saveAll(result.preview_id)).not.toHaveProperty('reflection_differs');
+    expect(env.item(blockItem).body).toContain(`\n#### My reflection\n\n${result.card.reflection}\n\n#### Feedback\n`);
+    // The receipt that stays holds no word of it.
+    expect(env.draft()).not.toMatch(/reflection|First|list line/u); expect(JSON.stringify(await env.status(result.preview_id))).not.toMatch(/First|list line/u);
+  });
+
+  it('stands above the files in the text, in a fence that none of its lines can close', async () => {
+    const env = setup(), { closing_message } = await env.preview(await round(env, words));
+    expect(closing_message).toContain(`\n\n**💭 Your reflection**\n\n\`\`\`\`\`text\n${words}\n\`\`\`\`\`\n\n**📝 To save**: `);
+    expect((await env.preview(await round(env, 'One line.'))).closing_message).toContain('\n\n```text\nOne line.\n```\n\n**📝 To save**');
+  });
+
+  it('is left out when there is none, or when it will not be recorded', async () => {
+    const env = setup(), none = await env.preview(await round(env));
+    expect(none.card.reflection).toBeNull(); expect(none.closing_message).not.toContain('reflection');
+    expect((await env.preview(ungradedRound(await env.stage(reviewCanvas)))).card.reflection).toBeNull();
+    env.store.set(itemPath(blockItem), `---\nid: ${blockItem}\ndomain: sd-blocks\ntitle: Parcel Lockers\nstatus: archived\nprompt: p\nstage: 5\nreview_count: 0\nnext_review: null\nlast_review: null\n---\n`);
+    const archived = await env.preview(await round(env, words));
+    expect(archived.card).toMatchObject({ schedule: { state: 'archived' }, reflection: null }); expect(archived.closing_message).not.toContain('First');
+  });
+
+  it.each<[string, string | undefined, boolean]>([['the same words', words, false], ['other words', 'Something else', true], ['more words', `${words}\nand more`, true], ['none', undefined, true]])('tells an open card when chat recorded the attempt with %s', async (_name, recorded, differs) => {
+    const env = setup(), input = await round(env, words), { preview_id } = await env.preview(input);
+    await env.service().practice.finishRound(inChat(input, recorded));
+    const seen = { recorded: true, ...(differs ? { reflection_differs: true } : {}) }, hidden = (status: object) => 'reflection_differs' in status;
+    const open = await env.status(preview_id); expect(open).toMatchObject(seen); expect(hidden(open)).toBe(differs);
+    // From the first file on, and for good once everything is saved.
+    const first = await env.commit(preview_id); expect(first).toMatchObject({ saved: ['canvas'] }); expect(hidden(first)).toBe(differs);
+    await env.saveAll(preview_id);
+    const saved = await env.status(preview_id); expect(saved).toMatchObject({ state: 'saved', ...seen }); expect(hidden(saved)).toBe(differs);
+    // A new preview of the recorded attempt shows only what its record holds.
+    const again = await env.preview({ ...input, canvas: undefined, canvas_unavailable: true });
+    expect(again.card.reflection).toBe(differs ? null : words); expect(again.card.files.at(-1)!.label).toBe(differs ? 'Review record' : 'Review record with your reflection');
+  });
+
+  it('stays shown when the answer to the write of the record was lost', async () => {
+    const env = setup(), { preview_id } = await env.preview(await round(env, words)); let lost = false;
+    env.store.afterPut = path => { if (!lost && path === itemPath(blockItem) && env.store.text(path)!.includes('My reflection')) { lost = true; throw new NoteError('note_unavailable'); } };
+    await env.commit(preview_id); expect(await env.commit(preview_id)).toMatchObject({ failed: { key: 'record', retry: true } });
+    const saved = await env.saveAll(preview_id); expect(lost).toBe(true); expect(saved).toMatchObject({ state: 'saved' }); expect(saved).not.toHaveProperty('reflection_differs');
+  });
+
+  it('hides it when the history of a record made in chat cannot be read back', async () => {
+    const env = setup(), input = await round(env, words), { preview_id } = await env.preview(input);
+    await env.service().practice.finishRound(inChat(input, words));
+    env.store.set(itemPath(blockItem), env.store.text(itemPath(blockItem))!.replace('\u00b7 Round 1', '\u00b7 Round 7'));
+    expect(await env.status(preview_id)).toMatchObject({ recorded: true, reflection_differs: true });
+  });
+
+  it('saves a preview that was stored before the card could show it', async () => {
+    const env = setup(), { preview_id } = await env.preview(await round(env, words)), key = [...env.store.files.keys()].find(name => name.includes('canvas-reviews/closeout/'))!;
+    const old = JSON.parse(env.store.files.get(key)!) as { content: { card: { reflection?: string } } }; delete old.content.card.reflection; env.store.files.set(key, JSON.stringify(old));
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' }); expect(env.item(blockItem).body).toContain(words);
   });
 });
 

@@ -23,7 +23,7 @@ import { type blockChecksSchema, blockTemplateSchema, submittedPointSchema } fro
 import type { ModuleAttempt, PracticeModule, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { practiceModules } from './practice-modules.js';
 import type { SdBlocksModule } from './sd-blocks-module.js';
-import { parseHistory } from './srs/history.js';
+import { holdsReflection, parseHistory } from './srs/history.js';
 import type { SystemDesignModule } from './system-design-module.js';
 import { mapLimited } from './parallel.js';
 
@@ -441,6 +441,17 @@ export class Practice {
     if (!entry) throw new PracticeError('invalid_practice_history');
     return { ...summarySchema.parse(note.item), attempt_id: attemptId, passed: entry.passed, round: entry.round, completed_on: entry.date,
       ...await this.coverage(domainSchema.parse(note.item.domain), id, attemptId) };
+  }
+
+  /** Whether a recorded attempt was saved with exactly this reflection. False also when its history cannot be read back. */
+  async recordHoldsReflection(id: string, attemptId: string, reflection: string) {
+    try {
+      const { history, current } = await this.savedRounds(id, attemptId), entry = history[current];
+      return entry !== undefined && holdsReflection(entry, reflection);
+    } catch (error) {
+      if (error instanceof PracticeError) return false;
+      throw error;
+    }
   }
 
   private async persistDesignProfile(progressPath: string, attemptId: string, date: string, observations: z.infer<typeof conceptObservationSchema>[]) {

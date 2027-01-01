@@ -6,7 +6,7 @@ import { criterionIdSchema } from './srs/criteria.js';
 const path = z.string().max(1024);
 const line = (max: number) => z.string().trim().min(1).max(max);
 
-/** The parts of the closing message the agent writes. The server adds the heading, date, criteria marks and files itself. */
+/** The parts of the closing message the agent writes. The server adds the heading, date, criteria marks, files and the attempt's reflection itself. */
 const closingMessageSchema = z.strictObject({
   // `id` and an open `result` belong to a round scored by fixed checks, where the server fills in the result.
   results: z.array(z.strictObject({ id: slugSchema.optional(), name: line(200), result: z.enum(['mastered', 'partial', 'weak', 'not_assessed']).optional(), note: line(500).optional() })).max(20).default([]),

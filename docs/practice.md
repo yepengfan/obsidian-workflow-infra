@@ -344,12 +344,19 @@ one click saves everything. The card is the default, and the text flow is the fa
   The button asks the chat to judge one of them again. The new preview keeps the attempt and its
   date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check,
   its evidence or the date differs. Without `appeal`, every check that differs from the previous preview is marked.
+- **Your reflection.** The card shows `attempt.reflection` above **To save**, and after the save among
+  the result and saved files. It is the text the record gets, as plain text and line for line;
+  `closing_message` shows it in a code fence that the text cannot close. It is left out when the
+  record will not hold it, such as for an archived item. If chat recorded the attempt first with
+  other words, the status says `reflection_differs` and the card shows none.
 - **Saved card.** `practice_closeout_status` adds `progress` once everything is saved: the live
   schedule's `steps` in days, the item's `stage`, and whether it is `archived`, waits for a `retry`
   after a fail, or was `placed` past the earlier steps. It is left out when it cannot be worked out.
   The card shows it with the points of this round and the other points. Once the chat has taken the
   message, only a small control to send it again stays; otherwise the full button does.
-- **After the save** the stored preview keeps a receipt without its content. A preview that is
+- **After the save** the stored preview keeps a receipt without its content. A reopened
+  saved card shows the result and reflection from the tool result that the chat kept, and what is
+  saved from the server. A preview that is
   never saved stays there, as the runtime role cannot delete.
 
 The commit and status tools are marked as card-only, but that is a hint to clients, not access

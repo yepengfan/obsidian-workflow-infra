@@ -30,6 +30,8 @@ export interface DraftState {
   /** When a write of this preview last started, in milliseconds. */
   saving_at?: number;
   signals?: { block: string; result: string }[];
+  /** The attempt was recorded in chat with another reflection than the preview shows, or none. */
+  reflection_differs?: boolean;
 }
 export interface Draft {
   version: 1;

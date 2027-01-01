@@ -20,7 +20,7 @@ const RETRY = new Set(['timeout', 'note_unavailable', 'closeout_busy']);
 
 type Round = Parameters<Practice['finishRound']>[0];
 /** What a closeout needs from the practice service. */
-export type CloseoutRounds = Pick<Practice, 'read' | 'passCriteria' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' | 'reviewProgress' |
+export type CloseoutRounds = Pick<Practice, 'read' | 'passCriteria' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' | 'recordHoldsReflection' | 'reviewProgress' |
   'checkCanvas' | 'canvasHolds' | 'saveCanvas' | 'checkCreate' | 'createNote' | 'planUpdate' | 'updateNote'>;
 
 export interface CloseoutStatus {
@@ -28,6 +28,8 @@ export interface CloseoutStatus {
   saved: string[];
   /** Whether the review record is saved, by this preview or in chat. */
   recorded: boolean;
+  /** The round was recorded in chat with another reflection than the card shows, or none, so the card must not show it. */
+  reflection_differs?: boolean;
   /** `retry`: the same preview can be tried again. Otherwise the chat must make a new one. */
   failed?: { key: string; code: string; retry: boolean };
   result?: Awaited<ReturnType<Practice['roundResult']>>;
@@ -63,7 +65,7 @@ export class Closeout {
     const cardFiles = files.map(({ file }) => file);
     if (attempt && !round.archived) {
       steps.push({ key: 'record', kind: 'record', fingerprint: digest(['record', topic.id, attemptId]) });
-      cardFiles.push({ key: 'record', label: attempt.reflection && !round.recorded ? 'Review record with your reflection' : 'Review record', change: round.existing ? 'updated' : 'new' });
+      cardFiles.push({ key: 'record', label: round.reflection ? 'Review record with your reflection' : 'Review record', change: round.existing ? 'updated' : 'new' });
       if (round.recorded) done.push('record');
       if (input.progress_path) {
         const step: DraftStep = { key: 'complete', kind: 'complete', fingerprint: digest(['complete', topic.id, attemptId]) };
@@ -109,17 +111,20 @@ export class Closeout {
     const step = draft.steps.find(candidate => !state.done.includes(candidate.key));
     if (!step) return this.describe(draft);
     try {
+      let differs = state.reflection_differs;
       // The learner confirmed a result and date, so nothing is written once they would come out differently.
       if (expected && !state.done.includes('record')) {
         const current = await this.rounds.expectedRound(input.topic, input.attempt!);
         if (!current.recorded && digest(current.outcome ?? null) !== digest(expected)) return { ...this.describe(draft), state: 'outdated' };
+        differs = await this.reflectionDiffers(input, current.recorded);
       }
-      if (state.saving_at === undefined || this.now() - state.saving_at > MARK_FRESH_MS || state.chosen === undefined) {
+      if (state.saving_at === undefined || this.now() - state.saving_at > MARK_FRESH_MS || state.chosen === undefined || differs !== state.reflection_differs) {
         stored = await this.update(stored, current => {
           current.saving_at = this.now();
           // Both ids name this preview; the one saving started with decides what the record says.
           current.chosen ??= preview_id;
           if (verdict === 'accepted') current.accepted = true;
+          if (differs) current.reflection_differs = true;
         });
       }
       const signals = await this.write(stored.draft, step);
@@ -154,10 +159,16 @@ export class Closeout {
     if (!draft.graded) return status;
     // The round may have been saved in chat after this preview.
     if (!status.recorded && draft.content?.input.attempt) {
-      const { recorded } = await this.rounds.expectedRound(draft.content.input.topic, draft.content.input.attempt);
-      return { ...status, recorded };
+      const { input } = draft.content, { recorded } = await this.rounds.expectedRound(input.topic, input.attempt!);
+      return { ...status, recorded, ...(await this.reflectionDiffers(input, recorded) ? { reflection_differs: true } : {}) };
     }
     return status;
+  }
+
+  /** Whether an attempt recorded elsewhere holds other words than this preview shows; true or undefined, as it is stored. */
+  private async reflectionDiffers({ topic, attempt }: CloseoutInput, recorded: boolean): Promise<true | undefined> {
+    if (!recorded || attempt?.reflection === undefined) return undefined;
+    return await this.rounds.recordHoldsReflection(topic.id, attempt.attempt_id, attempt.reflection) ? undefined : true;
   }
 
   private gone(state: CloseoutStatus['state']): CloseoutStatus { return { state, saved: [], recorded: false }; }
@@ -167,7 +178,7 @@ export class Closeout {
   private describe({ steps, state }: Draft): CloseoutStatus {
     const complete = steps.length > 0 && steps.every(step => state.done.includes(step.key));
     return { state: complete ? 'saved' : state.done.length ? 'partial' : 'ready', saved: [...state.done], recorded: state.done.includes('record'),
-      ...(state.signals?.length ? { block_signals: state.signals } : {}) };
+      ...(state.reflection_differs ? { reflection_differs: true } : {}), ...(state.signals?.length ? { block_signals: state.signals } : {}) };
   }
 
   /** The status of a preview nothing more can be saved from. */
@@ -212,10 +223,11 @@ export class Closeout {
       return { passed: false, existing: false, recorded: false, archived: false, next_review: await this.rounds.nextReview(topic.id) };
     }
     const round = await this.rounds.previewRound(this.round(input, input.message.best_solution?.shown ? 'shown' : 'not_viewed'), progress);
-    if (!round.recorded) return round;
+    const { reflection } = attempt;
+    if (!round.recorded) return { ...round, ...(round.archived ? {} : { reflection }) };
     // The card repeats what was recorded, not what this call says.
-    const result = await this.rounds.roundResult(topic.id, attempt.attempt_id);
-    return { ...round, passed: result?.passed ?? round.passed };
+    const [result, differs] = await Promise.all([this.rounds.roundResult(topic.id, attempt.attempt_id), this.reflectionDiffers(input, true)]);
+    return { ...round, passed: result?.passed ?? round.passed, ...(differs ? {} : { reflection }) };
   }
 
   /** The round in the form the practice service records. */
