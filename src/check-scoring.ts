@@ -103,7 +103,7 @@ export async function scoreRound(lock: RoundLock | undefined, attempt: Submitted
     return { id, ...own, ...(capped && own.result === 'mastered' ? { result: 'partial' as const } : {}) };
   });
   if (!results || !(scored || redo)) return { criteria: attempt.criteria, points: results, ...(notice ? { scoring: { targets: [], criteria: {}, notice } } : {}) };
-  const targets = !scored ? [] : results.map((point, index) => {
+  const targets = results.map((point, index) => {
     const judged = submitted![index]!.checks;
     return { id: point.id, result: point.result, ...(judged ? { checks: fixed.get(point.id)!.map(({ id, text }) => {
       const answer = judged.find(check => check.id === id)!;

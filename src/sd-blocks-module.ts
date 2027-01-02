@@ -96,8 +96,9 @@ export class SdBlocksModule implements PracticeModule {
    * An unsaved canvas for one review of a block of the map. With `points` it
    * first fixes them and their checks for the attempt. `locked` says only that:
    * the learner can read this result, so it is the same with and without checks.
+   * `redo` is the rule for a canvas that examines one wrong point on its own.
    */
-  async template(input: z.infer<typeof blockTemplateSchema>) {
+  async template(input: z.infer<typeof blockTemplateSchema>, redo?: { readonly minutes: number }) {
     const block = itemBlock(await this.blockMap(), blockItemId(input.block)), today = this.ports.today();
     if (!input.points) {
       // An attempt that is already locked is scored by its lock, so it keeps that canvas too.
@@ -105,9 +106,9 @@ export class SdBlocksModule implements PracticeModule {
       return lock ? { ...blockReviewCanvas(block, input, lock.day), locked: true } : blockReviewCanvas(block, input, today);
     }
     if (input.points.some(id => !block.points.some(point => point.id === id))) throw new PracticeError('block_points_mismatch');
-    if (!this.locks.canLock) return { ...blockReviewCanvas(block, input, today), locked: false };
+    if (!this.locks.canLock) return { ...blockReviewCanvas(block, input, today, redo), locked: false };
     const lock = await this.lock(blockItemId(block.id), block.id, input.attempt_id, input.points, today);
-    return { ...blockReviewCanvas(block, input, lock.day), locked: true };
+    return { ...blockReviewCanvas(block, input, lock.day, redo), locked: true };
   }
 
   private async lock(itemId: string, block: string, attemptId: string, points: readonly string[], day: string) {

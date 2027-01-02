@@ -62,6 +62,7 @@ export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK,
   const closeout = () => new Closeout(practice(), new CloseoutDrafts(new PracticeNotes(store, prefix, signal, settings.limits.practiceNoteBytes, store)), signal, () => time.now);
   const preview = (input: CloseoutInput) => closeout().preview(closeoutPreviewSchema(2_000_000).parse(input));
   const commit = (preview_id: string) => closeout().commit({ preview_id });
+  const status = (preview_id: string) => closeout().status({ preview_id });
   const card = async (input: CloseoutInput) => {
     const { preview_id } = await preview(input);
     let status = await commit(preview_id);
@@ -77,9 +78,9 @@ export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK,
     store.set(itemPath(item), `---\n${stringify({ ...metadata, ...change })}---\n${body}${entry}`);
   };
   const addRedo = (date: string, target: string, result: Result) => { store.set(itemPath(item), withRedo(store.text(itemPath(item))!, date, target, result)); };
-  return { store, time, set, order, edit, addRedo, practice, finish, finishRedo, record, preview, commit, card, points, text: () => store.text(itemPath(item))!, metadata: () => parseFrontmatter(store.text(itemPath(item))!)!.metadata };
+  return { store, time, set, order, edit, addRedo, practice, finish, finishRedo, record, preview, commit, status, card, points, text: () => store.text(itemPath(item))!, metadata: () => parseFrontmatter(store.text(itemPath(item))!)!.metadata };
 }
 export const attempt = (points: Point[], change: Partial<NonNullable<CloseoutInput['attempt']>> = {}) => {
   const input = blockRound(undefined, points.every(entry => entry.result === 'mastered') ? [] : ['points_answered'], { canvas_unavailable: true });
-  return { ...input, attempt: { ...input.attempt!, ...change, points }, message: { ...input.message, results: points.map(({ id, result }) => ({ name: id, result })) } };
+  return { ...input, attempt: { ...input.attempt!, ...change, points }, message: { ...input.message, results: points.map(({ id, result }) => ({ id, name: id, result })) } };
 };

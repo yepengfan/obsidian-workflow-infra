@@ -57,7 +57,22 @@ export function renderMistakes(points: readonly OpenPoint[], notes: readonly Mis
 }
 
 const MISSED = /^##### `([a-z0-9-]+)` · (wrong|partly right) · (?:redo (\d{4}-\d{2}-\d{2})|first next time)[ \t]*$/gmu;
-const recordedMissed = (own: string, date: string) => [...own.matchAll(MISSED)].map((match): OpenPoint =>
+const NOTE = /^- You: (.+)\n- Right: (.+)\n- Gap: (.+)\n- Remember: (.+)$/mu;
+/** The notes of a record's `Mistakes` section as they are saved, each on one line. */
+export function recordedNotes(own: string): MistakeNote[] {
+  const headings = [...own.matchAll(MISSED)];
+  return headings.flatMap((heading, index) => {
+    const found = NOTE.exec(own.slice(heading.index, headings[index + 1]?.index));
+    return found ? [{ id: heading[1]!, answered: found[1]!, right: found[2]!, gap: found[3]!, remember: found[4]! }] : [];
+  });
+}
+/** Whether both hold the same notes once they are saved, in any order. */
+export function sameNotes(a: readonly MistakeNote[], b: readonly MistakeNote[]) {
+  const saved = (notes: readonly MistakeNote[]) => notes.map(note => [note.id, note.answered, note.right, note.gap, note.remember].map(oneLine).join('\n')).sort().join('\n\n');
+  return saved(a) === saved(b);
+}
+/** The targets one record says were missed. */
+export const recordedMissed = (own: string, date: string) => [...own.matchAll(MISSED)].map((match): OpenPoint =>
   ({ id: match[1]!, state: match[2] as OpenPoint['state'], date, ...(match[3] ? { due: match[3] } : {}) }));
 
 /**
@@ -97,15 +112,31 @@ export interface QueuedRedo {
 /** The earliest redo date of the open targets. Only a wrong one with a date is a redo. */
 export const firstRedo = (open: readonly OpenPoint[]) => open.flatMap(point => point.state === STATES.weak && point.due ? [point.due] : []).sort()[0];
 
+/** Whether the normal round asks the open targets first: it is due by `today`, or no later than one day after the first redo. */
+function mergesRedos(open: readonly OpenPoint[], nextReview: string | null, today: string) {
+  const due = firstRedo(open);
+  return due !== undefined && nextReview !== null && (nextReview <= today || nextReview <= addDays(due, 1));
+}
+
+/** How a missed target comes back: on its `redo` date, or `first` in the next round. Neither once it was answered again or the item is archived. */
+export interface ComesBack { readonly id: string; readonly redo: string | null; readonly first: boolean }
+export function comesBack(missed: readonly OpenPoint[], open: readonly OpenPoint[], item: { status: string; next_review: string | null }, today: string): ComesBack[] {
+  const merged = mergesRedos(open, item.next_review, today);
+  return missed.map(({ id, date }) => {
+    const point = item.status === 'active' ? open.find(candidate => candidate.id === id && candidate.date === date) : undefined;
+    const redo = !merged && point?.due ? point.due : null;
+    return { id, redo, first: point !== undefined && redo === null };
+  });
+}
+
 /**
- * All open redos of an item, or null without any. They are merged into its normal round when that is due by
- * `today`, or no later than one day after the first redo. Otherwise the entry counts those due by its date, or by
+ * All open redos of an item, or null without any. They are merged into its normal round when that asks them first. Otherwise the entry counts those due by its date, or by
  * `today` when that is later. The dashboards show the same rule.
  */
 export function queuedRedo(open: readonly OpenPoint[], nextReview: string | null, today: string, minutes: number): QueuedRedo | null {
   const due = firstRedo(open);
   if (due === undefined) return null;
-  const merged = nextReview !== null && (nextReview <= today || nextReview <= addDays(due, 1)), until = due > today ? due : today;
+  const merged = mergesRedos(open, nextReview, today), until = due > today ? due : today;
   const points = open.filter(point => point.state === STATES.weak && point.due && (merged || point.due <= until)).length;
   return { due, merged, points, minutes: points * minutes };
 }

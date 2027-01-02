@@ -10,6 +10,9 @@ const ICONS = {
   spin:['M8 1.8A6.2 6.2 0 1 1 1.8 8'], todo:['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8'], book:['M2.5 3h4L8 4.2 9.5 3h4v9.5h-4L8 13.7l-1.5-1.2h-4z','M8 4.2v9.5'], down:['m4.5 6.5 3.5 3.5 3.5-3.5'],
 };
 const RESULTS = { mastered:['ok','t-good','Mastered'], partial:['part','t-warn','Partial'], weak:['no','t-bad','Weak'], not_assessed:['none','t-idle','Not assessed'] };
+/** The same results on a card with mistake notes: [symbol, word]. */
+const ANSWERS = { mastered:['right','Right'], partial:['partial','Partly right'], weak:['wrong','Wrong'] };
+const SYMBOLS = { wrong:'M3 3l6 6M9 3l-6 6', partial:'M2.5 6h7', right:'M2.5 6.3l2.3 2.3 4.7-5' };
 const HEADINGS = { pass:['good','ok','PASS'], fail:['bad','no','FAIL'], learned:['info','book','LEARNED'], not_graded:['idle','none','NOT GRADED'], pending:['warn','wait','PASS once Accepted'], recorded:['info','ok','RECORDED'] };
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -24,12 +27,16 @@ function el(tag, attributes, ...children) {
   node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
   return node;
 }
-function icon(name, tone) {
+function drawing(className, size, paths) {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('class', 'i ' + (tone ?? '')); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
-  for (const d of ICONS[name]) { const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path); }
+  svg.setAttribute('class', className); svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size); svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) { const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); svg.append(path); }
   return svg;
 }
+const icon = (name, tone) => drawing('i ' + (tone ?? ''), 16, ICONS[name]);
+/** Right, partly right or wrong, as the Knowledge Map draws it. */
+const symbol = name => drawing('a a-' + name, 12, [SYMBOLS[name]]);
+const shortDay = iso => day(iso).replace(/ \d+$/, '');
 function day(iso) { const [y, m, d] = iso.split('-').map(Number); return d + ' ' + MONTHS[m - 1] + ' ' + y; }
 function distance(iso) {
   const [y, m, d] = iso.split('-').map(Number), now = new Date();
@@ -117,13 +124,32 @@ async function startCloseout(App) {
     el('button', { type:'button', class:kind, 'data-key':key, 'aria-disabled':off ? 'true' : undefined, onclick:off ? undefined : onclick }, label);
   const message = (tone, name, title, text) => el('p', { class:'msg ' + tone },
     icon(name, { bad:'t-bad', warn:'t-warn', info:'t-info' }[tone] ?? 't-good'), el('span', null, el('b', null, title), text));
-  const more = (key, title, content) => el('details', { 'data-key':key, open:unfolded.has(key), ontoggle:event => {
+  const fold = (key, title, content) => el('details', { 'data-key':key, open:unfolded.has(key), ontoggle:event => {
     if (event.target.open === unfolded.has(key)) return;
     if (event.target.open) unfolded.add(key); else unfolded.delete(key);
     layout();
-  } }, el('summary', { 'data-key':key + '-summary' }, title), el('div', null, content));
+  } }, el('summary', { 'data-key':key + '-summary' }, title), content);
+  const more = (key, title, content) => fold(key, title, el('div', null, content));
 
+  const unsaved = () => ['closed', 'replaced', 'expired', 'outdated'].includes(status.state) && !status.recorded;
+  /** What the redo leaves, as it was confirmed or, once saved, as the record and the point stand now. */
+  function redone() {
+    const { redo, schedule } = data.card, now = status.state === 'saved' && status.result, missed = now && now.missed[0];
+    if (!now) return { ...redo, next_review:schedule.next_review, unchanged:true };
+    // A later round moved the block, so the line about the redo is not true any more.
+    const { result, stage, next_review } = now.outcome, unchanged = stage === redo.stage && next_review === schedule.next_review;
+    return { result, stage, next_review, unchanged, left:now.left, redo:missed?.redo, first:missed?.first };
+  }
+  function redoHeader() {
+    const { result, redo, first, left, stage, next_review, unchanged } = redone(), [name, word] = ANSWERS[result], late = !status.recorded && (status.saved.length > 0 || status.failed);
+    const point = result === 'mastered' ? 'Corrected, ' + (left ? left + (left === 1 ? ' redo' : ' redos') : 'no redo') + ' left' : redo ? 'Redo again on ' + day(redo) + (late ? '' : distance(redo)) : first && 'Asked first in the next round';
+    const lines = unsaved() ? ['Not recorded from this card'] : [late ? 'Not recorded yet' + (result !== 'mastered' && point ? '. ' + point : '') : point,
+      unchanged && 'Block unchanged: stage ' + stage + ', next review ' + day(next_review)];
+    return el('header', { class:'head' }, el('div', null, el('h2', null, data.card.title), lines.map(line => line && el('p', { class:'next' }, line))),
+      el('span', { class:'badge ' + (result === 'mastered' ? 'good' : 'a-' + name) }, result === 'mastered' ? icon('ok') : symbol(name), 'REDO \u00b7 ' + word.toUpperCase()));
+  }
   function header() {
+    if (data.card.redo) return redoHeader();
     const { card:view } = data, result = status.result, saved = status.state === 'saved';
     let kind = view.heading;
     if (saved && kind === 'pending') kind = result && !result.passed ? 'fail' : 'pass';
@@ -135,7 +161,7 @@ async function startCloseout(App) {
     let line, note = view.schedule.note;
     // It explains this pass, so it goes once a later round decides where the item stands.
     if (saved && !(result?.passed && result.round === result.review_count)) note = undefined;
-    if (['closed', 'replaced', 'expired', 'outdated'].includes(status.state) && !status.recorded) { line = 'Not recorded from this card'; note = undefined; }
+    if (unsaved()) { line = 'Not recorded from this card'; note = undefined; }
     else if (settled) { line = 'The result and next review date are in the review record'; note = undefined; }
     else if (state === 'archived') line = 'Archived, not scheduled';
     else if (state === 'unchanged') line = next ? 'Next review unchanged: ' + day(next) : 'Next review unchanged: none is scheduled';
@@ -147,14 +173,30 @@ async function startCloseout(App) {
   }
   function table() {
     const { card:view } = data, column = view.domain === 'sd-blocks' ? 'Point' : view.domain === 'system-design' ? 'Objective' : 'Check';
-    return [view.result_line && el('p', null, inline(view.result_line, open)), picking() && el('p', { class:'msg info' }, icon('part', 't-info'), 'Choose the check to dispute. The chat judges only that one again.'),
+    return [view.result_line && el('p', null, inline(view.result_line, open)), !view.mistake_notes && choose(),
       view.results.length > 0 && el('table', null,
       el('thead', null, el('tr', null, el('th', { scope:'col' }, column), el('th', { scope:'col', class:'res' }, 'Result'))),
-      el('tbody', null, view.results.flatMap(row => [el('tr', null, el('td', null, inline(row.name, open), row.mark && [' ', el('span', { class:'now' }, row.mark)], row.note && el('span', { class:'note' }, inline(row.note, open))), el('td', { class:'res' }, verdict(row.result))),
-        row.checks && el('tr', { class:'sub' }, el('td', { colspan:'2' }, checks(row)))]))),
+      el('tbody', null, view.results.flatMap(row => [el('tr', null, el('td', null, inline(row.name, open), row.mark && [' ', el('span', { class:'now' }, row.mark)], row.note && el('span', { class:'note' }, inline(row.note, open))), el('td', { class:'res' }, verdict(view.redo ? redone().result : row.result))),
+        view.mistake_notes ? row.mistake && !status.mistakes_differ && el('tr', { class:'sub' }, el('td', { colspan:'2' }, mistake(row)))
+          : row.checks && el('tr', { class:'sub' }, el('td', { colspan:'2' }, checks(row)))]))),
       view.notice && el('p', { class:'next' }, view.notice)];
   }
   const picking = () => disputing && !busy && status.state === 'ready' && !status.failed && !status.recorded;
+  const choose = () => picking() && el('p', { class:'msg info' }, icon('part', 't-info'), 'Choose the check to dispute. The chat judges only that one again.');
+  /** What to keep from a missed point, and when it is asked again. How it was answered and what is right open below. */
+  function mistake({ id, result, mistake:{ note, redo, first } }) {
+    const when = (redo || first) && el('span', { class:'when' }, redo ? 'redo on ' + shortDay(redo) : 'asked first next time'), box = { class:'miss a-' + ANSWERS[result][0] };
+    if (!note) return el('div', box, el('p', { class:'next' }, 'No note was written.'), when && el('p', null, when));
+    return el('div', box, el('p', { class:'key' }, inline(note.remember, open)), el('p', null, el('span', { class:'lab' }, 'The gap:'), ' ', inline(note.gap, open)),
+      fold('note-' + id, [when || el('span'), el('span', { class:'open' }, el('span', null, 'Full note'), icon('down'))],
+        el('dl', null, el('dt', null, 'Your answer'), el('dd', null, inline(note.answered, open)), el('dt', null, 'What is right'), el('dd', null, inline(note.right, open)))));
+  }
+  /** Every fixed check as one fold, and the best solution under it. */
+  function folds(inTail) {
+    const rows = data.card.results.filter(row => row.checks), count = rows.reduce((sum, row) => sum + row.checks.length, 0);
+    const parts = [count > 0 && more('checks', 'The ' + count + (count === 1 ? ' check' : ' checks'), rows.map(row => el('div', null, el('h4', { class:'point' }, inline(row.name, open)), checks(row)))), !inTail && solution(true)].filter(Boolean);
+    return [count > 0 && choose(), parts.length > 0 && el('div', { class:'folds' }, parts), inTail && solution(false)];
+  }
   /** Every fixed check of one point: what it asks, yes or no, and the evidence. */
   function checks(row) {
     return el('ul', { class:'checks', 'aria-label':'Checks of ' + row.name }, row.checks.map(check => el('li', null, icon(check.met ? 'ok' : 'no', check.met ? 't-good' : 't-bad'),
@@ -162,12 +204,17 @@ async function startCloseout(App) {
         el('span', { class:'note' }, el('b', null, check.met ? 'Yes' : 'No'), ' · ', inline(check.evidence, open))),
       picking() && button('dispute-' + row.id + '-' + check.id, el('span', null, 'Dispute', el('span', { class:'hidden' }, ' ' + check.text)), () => { disputing = false; tell(asks.dispute(row, check)); }, { kind:'small' }))));
   }
-  function verdict(result) { const [name, tone, word] = RESULTS[result]; return el('span', null, icon(name, tone), word); }
+  function verdict(result) {
+    const answer = data.card.mistake_notes && ANSWERS[result];
+    if (answer) return el('span', { class:'answer a-' + answer[0] }, symbol(answer[0]), answer[1]);
+    const [name, tone, word] = RESULTS[result]; return el('span', null, icon(name, tone), word);
+  }
+  const MARKS = { time:'wait', recorded:'none' };
   function criteria() {
     const { card:view } = data;
     const waiting = view.heading === 'pending' && status.state !== 'saved' && !status.recorded;
-    return [(view.criteria.length > 0 || waiting) && el('ul', { class:'crit', 'aria-label':'Pass criteria' }, view.criteria.map(({ text, met }) =>
-      el('li', null, met !== null && icon(met ? 'ok' : 'no', met ? 't-good' : 't-bad'), el('span', null, met !== null && el('span', { class:'hidden' }, met ? 'Met: ' : 'Not met: '), inline(text, open)))),
+    return [(view.criteria.length > 0 || waiting) && el('ul', { class:'crit', 'aria-label':'Pass criteria' }, view.criteria.map(({ text, met, mark }) =>
+      el('li', null, mark ? icon(MARKS[mark], 't-idle') : met !== null && icon(met ? 'ok' : 'no', met ? 't-good' : 't-bad'), el('span', null, met !== null && !mark && el('span', { class:'hidden' }, met ? 'Met: ' : 'Not met: '), inline(text, open)))),
     waiting && el('li', null, icon('wait', 't-warn'), el('span', null, status.state === 'closed' ? 'Not accepted by the judge' : 'Accepted by the judge: not reported yet')))];
   }
   function fixes() {
@@ -201,8 +248,8 @@ async function startCloseout(App) {
           const unsure = status.failed.code === 'timeout' || status.failed.code === 'connection';
           look = [unsure ? 'wait' : 'no', 't-bad', unsure ? 'Not confirmed' : 'Not saved'];
           why = FAILURES[status.failed.code] ?? 'The server refused it: ' + status.failed.code.replaceAll('_', ' ') + '.';
-        } else if (started) look = ['todo', 't-idle', 'Not saved'];
-        return el('li', null, icon(look[0], look[1]), el('span', null, file.key === 'record' && status.reflection_differs ? 'Review record' : file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
+        } else if (started || (view.redo && status.state === 'outdated')) look = ['todo', 't-idle', 'Not saved'];
+        return el('li', null, icon(look[0], look[1]), el('span', null, file.key === 'record' && (status.reflection_differs || status.mistakes_differ) ? 'Review record' : file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
       })), view.canvas_unavailable && view.files.length > 0 && el('p', { class:'said' }, 'Record only, no canvas.'));
   }
   /** What the next pass does, by the server's own rule. */
@@ -224,26 +271,35 @@ async function startCloseout(App) {
         steps.map((count, index) => el('div', { class:look(index + 1) }, days(count)))), notes.length > 0 && el('p', { class:'next' }, notes.join(' ')));
   }
   const times = count => [el('span', { 'aria-hidden':'true' }, count + '×'), el('span', { class:'hidden' }, count === 1 ? 'once' : count + ' times')];
+  /** The same rows on a card with mistake notes, which always names the result. */
+  function answered(row) {
+    const [name, word] = ANSWERS[row.last_result];
+    return el('li', null, symbol(name), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:'word' }, word), row.examined > 0 && el('span', { class:'then' }, 'asked ', times(row.examined))));
+  }
   /** One point this round examined: its result, which the icon alone shows beside the count of a mastered one, and how often it was asked. */
   function examined(row) {
+    if (data.card.mistake_notes && ANSWERS[row.last_result]) return answered(row);
     const [name, tone, word] = RESULTS[row.last_result] ?? ['todo', 't-idle', 'Not asked yet'], mastered = row.last_result === 'mastered' && row.examined > 0;
     return el('li', null, icon(name, tone), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:mastered ? 'hidden' : 'word' }, word), row.examined > 0 && el('span', { class:mastered ? undefined : 'then' }, 'asked ', times(row.examined))));
   }
   /** One point of another round, as a label. */
   function chip(row) {
+    const answer = data.card.mistake_notes && ANSWERS[row.last_result];
     const [name, tone, word] = RESULTS[row.last_result] ?? ['todo', 't-idle dashed', 'not asked yet'], plain = !row.last_result || row.last_result === 'mastered';
-    return el('li', null, icon(name, tone), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:plain ? 'hidden' : 'word' }, word),
+    return el('li', null, answer ? symbol(answer[0]) : icon(name, tone), el('span', { class:'name' }, row.label), el('span', { class:'told' }, el('span', { class:plain ? 'hidden' : 'word' }, answer ? answer[1] : word),
       row.examined ? el('span', { class:plain ? undefined : 'then' }, el('span', { class:'hidden' }, 'asked '), times(row.examined)) : el('span', { 'aria-hidden':'true' }, 'new')));
   }
   const KINDS = { points:'points', deep_dives:'deep dives', core_blocks:'core blocks' };
   const ORDER = ['weak', 'partial', null, 'mastered'];
   /** What this round examined, then everything else the saved rounds can examine. */
   function coverage() {
+    // A redo examines one point and says nothing about the others.
+    if (data.card.redo) return [el('section', null, el('h3', null, 'This redo'), el('ul', { class:'round', role:'list' }, data.card.results.map(row => answered({ label:inline(row.name, open), last_result:redone().result, examined:0 }))))];
     const found = status.result?.coverage;
     const parts = (found?.status === 'ready' ? found.tables : []).filter(part => part.total > 0).map(part => {
       const rows = part.rows.map(row => ({ ...row, last_result:row.last_result ?? null, label:capital(row.name) })), kind = KINDS[part.kind] ?? part.title;
       return { kind, now:rows.filter(row => row.this_round), others:rows.filter(row => !row.this_round).sort((a, b) => ORDER.indexOf(a.last_result) - ORDER.indexOf(b.last_result)),
-        score:el('span', null, rows.filter(row => row.last_result === 'mastered').length + ' of ' + part.total + ' mastered') };
+        score:el('span', null, rows.filter(row => row.last_result === 'mastered').length + ' of ' + part.total + (data.card.mistake_notes ? ' right' : ' mastered')) };
     });
     const now = parts.filter(part => part.now.length > 0), others = parts.filter(part => part.others.length > 0), rows = part => el('ul', { class:'round', role:'list' }, part.now.map(examined));
     // Without coverage of this round, the results the card showed before the save still say what it examined.
@@ -262,32 +318,34 @@ async function startCloseout(App) {
   /** One quiet line for the save, which opens the full result. */
   function savedLine() {
     const { card:view } = data, recorded = view.heading !== 'learned' && status.result;
-    return [el('span', { class:'kept' }, icon('ok', 't-good'), view.heading === 'not_graded' ? 'Saved, not graded' : recorded ? 'Saved as round ' + recorded.round : 'Saved'), el('span', { class:'open' }, 'Result and saved files', icon('down'))];
+    return [el('span', { class:'kept' }, icon('ok', 't-good'), view.heading === 'not_graded' ? 'Saved, not graded' : view.redo ? 'Redo saved' : recorded ? 'Saved as round ' + recorded.round : 'Saved'), el('span', { class:'open' }, 'Result and saved files', icon('down'))];
   }
-  const recordedOn = () => status.result && data.card.heading !== 'learned' && el('p', { class:'next' }, 'Recorded as round ' + status.result.round + ' on ' + day(status.result.completed_on) + '.');
+  const recordedOn = () => status.result && !data.card.redo && data.card.heading !== 'learned' && el('p', { class:'next' }, 'Recorded as round ' + status.result.round + ' on ' + day(status.result.completed_on) + '.');
   /** Whether the chat can go on from a saved card without the full button. */
   const passedOn = () => status.state === 'saved' && !busy && delivery !== 'failed';
   /** Inactive while the chat still has to answer, so one click cannot send the message twice; it stays in place for the focus. */
   const again = kind => button('main', delivery && passedOn() ? 'Send again' : 'Continue in chat', () => tell(doneMessage()), { kind, off:delivery === 'sending' });
   function banner() {
-    const { card:view } = data, count = status.saved.length + ' of ' + view.files.length + ' saved. ';
+    const { card:view } = data, count = status.saved.length + ' of ' + view.files.length + ' saved. ', subject = view.redo ? 'The redo' : 'The review';
     if (dismissed) return message('info', 'none', 'Finished without saving.', 'The next review stays as it is.');
     if (busy || status.state === 'saved') return null;
     if (status.state === 'closed') return message('warn', 'none', 'Not accepted, so nothing was saved.', 'The attempt stays open. Go on in the chat.');
     if (status.state === 'replaced') return message('warn', 'part', 'There is a newer preview of this result.', 'Use the latest card in the chat.');
     if (status.state === 'expired') return message('warn', 'wait', 'This preview is more than 7 days old.', 'Nothing was saved. The chat can make a new one with the same date.');
+    if (status.state === 'outdated' && view.redo) return message('warn', 'part', 'This redo cannot be saved any more.', 'The point or the block changed after this preview was made, so nothing was recorded. The chat has to update the preview first.');
     if (status.state === 'outdated') return message('warn', 'part', 'The schedule changed after this preview was made.', 'The result or date would be different now, so the review was not recorded. The chat has to update the preview first.');
-    if (status.failed) return message('bad', 'no', count + (status.recorded ? 'The review is recorded.' : view.files.some(file => file.key === 'record') ? 'The review is not recorded yet.' : ''),
+    if (status.failed) return message('bad', 'no', count + (status.recorded ? subject + ' is recorded.' : view.files.some(file => file.key === 'record') ? subject + ' is not recorded yet.' : ''),
       status.failed.retry ? 'Try again saves only what is missing' + (view.completed_on ? ' and keeps the date ' + day(view.completed_on) + '.' : '.') : 'The chat has to update the preview first.');
     if (status.state === 'partial') return message('warn', 'part', count, 'Saving stopped before the end. Continue saving writes only what is missing.');
-    if (status.recorded) return message('info', 'ok', 'This round is already recorded.', 'Saving here writes only the files that are missing.');
+    if (status.recorded) return message('info', 'ok', view.redo ? 'This redo is already recorded.' : 'This round is already recorded.', 'Saving here writes only the files that are missing.');
     return null;
   }
 
-  const name = () => '"' + data.card.title.replace(/\s+/g, ' ') + '"';
+  const name = () => (data.card.redo ? 'the redo of ' : '') + '"' + data.card.title.replace(/\s+/g, ' ') + '"';
   const ids = () => ' (item ' + data.card.item_id + ', attempt ' + data.card.attempt_id + ')';
   function doneMessage() {
     const { card:view } = data, result = status.result;
+    if (view.redo) return capital(name()) + ' is saved from the card. The stage and next review of the block are unchanged. Check this with practice_reviews, then ' + (view.continues ? 'continue with the next due review.' : 'finish here.') + ids();
     if (view.heading === 'not_graded') return 'The canvas of ' + name() + ' is saved and the round is not graded. Finish here.' + ids();
     if (!result) return 'The files of ' + name() + ' are saved. ' + (view.continues ? 'Continue with the next due review.' : 'Finish here.') + ids();
     const expected = result.status === 'archived' ? 'It is archived, so it is no longer in the queue.' : 'Its next review is ' + result.next_review + '.';
@@ -370,9 +428,11 @@ async function startCloseout(App) {
       opened = true; layout(); announce('Best solution shown');
       if (app.getHostCapabilities()?.updateModelContext) app.updateModelContext({ content:[{ type:'text', text:'The learner opened the best solution of ' + name() + ' in the result card.' }] }).catch(() => {});
     }, { kind:'wide', off });
+    // Two small buttons share a row on a phone; a single or a third one takes its own.
+    const pair = data.card.mistake_notes && !buttons.reflection && buttons.changes && buttons.dispute && unrecorded;
     if (buttons.reflection) add('reflection', 'Add a reflection', () => tell(asks.reflection()), { off });
-    if (buttons.changes) add('changes', 'Request changes', () => tell(asks.changes()), { kind:buttons.reflection ? '' : 'wide', off });
-    if (buttons.dispute && unrecorded) add('dispute', 'Dispute a check', () => { disputing = true; layout(); card.querySelector('.checks button')?.focus(); announce('Choose the check to dispute'); }, { kind:'wide', off });
+    if (buttons.changes) add('changes', 'Request changes', () => tell(asks.changes()), { kind:buttons.reflection || pair ? '' : 'wide', off });
+    if (buttons.dispute && unrecorded) add('dispute', 'Dispute a check', () => { disputing = true; unfolded.add('checks'); layout(); card.querySelector('.checks button')?.focus(); announce('Choose the check to dispute'); }, { kind:pair ? '' : 'wide', off });
     if (buttons.finish) add('finish', 'Finish without saving', () => { dismissed = true; tell(asks.finish()); }, { kind:buttons.save ? 'wide' : 'main', off });
     return list;
   }
@@ -380,13 +440,13 @@ async function startCloseout(App) {
   /** Builds the card: everything open, with a folded solution, or with the main button pinned below a scrolling part. */
   function build(mode, folded) {
     const settled = !busy && (status.state !== 'ready' || Boolean(status.failed)), all = actions(), saved = status.state === 'saved';
-    const review = inTail => [...table(), ...criteria(), fixes(), solution(folded && !inTail)];
+    const review = inTail => [...table(), ...criteria(), ...(data.card.mistake_notes ? folds(inTail) : [fixes(), solution(folded && !inTail)])];
     const after = saved && data.card.best_solution?.show === 'after_save';
     const body = el('div', { class:'in' }, header(), banner(), saved && !busy && progress(), ...(settled ? [...(saved ? coverage() : [files()]), after && solution(folded)] : [...review(false), reflection(), files(),
       data.card.best_solution?.show === 'after_save' && el('p', { class:'next' }, 'The best solution appears here after the save.')]));
     const compact = passedOn(), hint = compact && delivery === 'sending' ? 'Sending to the chat…' : said, pinned = mode === 'pinned';
     const tail = settled && el('div', { class:saved ? 'tail saved' : 'tail' }, more('review', saved ? savedLine() : solutionVisible() ? 'Result and best solution' : 'Result',
-      [saved && recordedOn(), ...table(), ...criteria(), fixes(), !after && solution(false), reflection(), saved && files()]),
+      [saved && recordedOn(), ...(after ? [...table(), ...criteria(), fixes()] : review(true)), reflection(), saved && files()]),
       compact && (hint || !pinned) && el('p', { class:'said' }, hint && el('span', null, hint), !pinned && again('link')));
     const note = said && !compact && el('p', { class:'said' }, said);
     if (!pinned) {
@@ -433,7 +493,10 @@ async function startCloseout(App) {
     if (data) return;
     const found = result.structuredContent;
     if (!found?.card) { card.replaceChildren(el('p', { class:'loading' }, 'There is no result to show here. The chat explains what is missing.')); return; }
-    data = found; status = found.status; layout();
+    data = found; status = found.status;
+    // No check changes unseen, so a mark opens the fold.
+    if (found.card.results.some(row => row.checks?.some(check => check.mark))) unfolded.add('checks');
+    layout();
     // A reopened chat shows the first answer again, so ask what is saved by now.
     await refresh(); checking = false; layout();
   };
