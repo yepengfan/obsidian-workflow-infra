@@ -138,7 +138,7 @@ practice write tools.
 | `practice` | With no domain, discover availability and return an overview or sole-domain workflow. With an explicit domain, return its guarded workflow. |
 | `practice_instruction` | Read a bounded chunk of one packaged instruction document. Continue from `next_offset` until `complete` is true. |
 | `practice_reviews` | Read one domain's complete review queue from the index. An explicit domain is required on every call. |
-| `practice_review` | Return a neutral prompt and revision; feedback phase may include history. An SD Blocks item also returns its block, with points ordered for rotation. |
+| `practice_review` | Return a neutral prompt, revision and `last_result` (`passed`, `failed` or null); feedback phase may include history. An SD Blocks item also returns its block, with points in the order the next round asks them. |
 | `practice_read_note` | Read one complete bounded Algorithm, System Design or SD Blocks note and its revision for a potential edit. |
 | `practice_design_outline` | Return in-scope follow-ups and canonical evidence; see [System Design evidence](#system-design-evidence). With `problem`, also the problem's own deep dives in asking order; see [Deep dives](#deep-dives). |
 | `practice_design_preflight` | Return a problem's blocks with their SD Blocks reviews and gaps; see [Pre-problem check and roadmap](#pre-problem-check-and-roadmap). |
@@ -255,8 +255,14 @@ Every module follows one schedule rule, read from the live manifest's
   `archive_after_final: true`, sets `status: archived`, `archived_on` to the
   completion day and `next_review: null`; without it the item repeats the top
   interval. Archived items leave the queue and refuse further records.
-- A fail drops `on_fail.step_back` stages, never below 0, and is retried after
-  `on_fail.retry_days`.
+- A fail drops `on_fail.step_back` stages, never below 0. With 0 the item keeps
+  its stage. It is retried after `on_fail.retry_days`, but never later than the
+  interval of the stage it is then at; stage 0 uses the first interval.
+- With `step_back: 0`, a pass at the top stage directly after a failed round does
+  not archive. The item stays there and waits the top interval once more, and the
+  next pass archives it. Another fail starts the retry again.
+- Whether the latest round passed comes from the item's history, as in a replay. If
+  that cannot be read back, `last_result` decides, and an item with neither archives.
 - Early attempts count like on-time ones.
 - A module whose consumer entry sets `placement_interval` can record an item's
   first attempt as a placement (`placement: true`). A passed placement moves
@@ -265,6 +271,14 @@ Every module follows one schedule rule, read from the live manifest's
   `placement_requires_first_attempt`, and one in another module with
   `placement_not_supported`. The history entry's result line records
   `Placement`, so a replay reaches the same stage.
+
+The settings are live, so a change of the manifest applies to the next recorded
+round without a deployment. Saved stages and dates stay as they are. Two examples:
+
+| Settings | Fail at the 14-day stage | Fail at the 30-day stage |
+| --- | --- | --- |
+| `step_back: 1`, `retry_days: 1` | 7-day stage, retry after 1 day, a pass waits 14 days | 14-day stage, retry after 1 day, a pass waits 30 days, the next pass archives |
+| `step_back: 0`, `retry_days: 3` | 14-day stage, retry after 3 days, a pass waits 30 days | 30-day stage, retry after 3 days, a pass waits 30 days, the next pass archives |
 
 Every ended attempt is judged, including a first attempt at a new problem. The
 agent submits `criteria`: every criterion in the module's `pass_criteria`, once
@@ -295,6 +309,10 @@ npx --no-install tsx bin/migrate-review-schedule.ts /path/to/vault-copy --write
 Without `--write` it only reports. With `--write` it refuses to run while any
 item has an error, rewrites only the schedule frontmatter, keeps every history
 entry as recorded and verifies that a second pass changes nothing.
+
+A replay applies the manifest's settings of today to every round, so it gives the recorded
+result only for rounds recorded under the same settings. After a change of `on_fail`, a run with
+`--write` would rewrite the stages of items that failed before it: a changed setting needs no migration.
 
 The configured IANA timezone determines today; UTC does not silently replace
 the vault calendar. `completed_on` preserves the actual completion date on a
@@ -340,6 +358,8 @@ one click saves everything. The card is the default, and the text flow is the fa
   new preview, which keeps what is already saved.
 - **Result.** If the result or next review date would differ from what the learner confirmed,
   nothing is recorded. Coverage appears only after the save, never in the preview.
+- **Last step after a fail.** When a pass repeats the last step instead of archiving the item,
+  `card.schedule.note` says why. The card shows it below the date and `closing_message` below the heading.
 - **Dispute a check.** A round with [fixed checks](#fixed-checks) lists every check of its points.
   The button asks the chat to judge one of them again. The new preview keeps the attempt and its
   date and sends `appeal: {point, check}`; it is refused with `appeal_mismatch` if any other check,
@@ -351,7 +371,9 @@ one click saves everything. The card is the default, and the text flow is the fa
   other words, the status says `reflection_differs` and the card shows none.
 - **Saved card.** `practice_closeout_status` adds `progress` once everything is saved: the live
   schedule's `steps` in days, the item's `stage`, and whether it is `archived`, waits for a `retry`
-  after a fail, or was `placed` past the earlier steps. It is left out when it cannot be worked out.
+  after a fail, or was `placed` past the earlier steps. `next_pass` says what a pass in the next round
+  does, by the same rule that records it: `moves_up`, `repeats` the last step once after a fail, `archives`,
+  or `stays` on a schedule that archives nothing. `progress` is left out when it cannot be worked out.
   The card shows it with the points of this round and the other points. Once the chat has taken the
   message, only a small control to send it again stays; otherwise the full button does.
 - **After the save** the stored preview keeps a receipt without its content. A reopened
@@ -557,15 +579,17 @@ error with its line in the availability report. Other domains are unaffected.
   `mastered` (`points_answered_mismatch`), unless fixed checks decide it. Other modules refuse `points`. A
   retried attempt that is already recorded is returned without these checks,
   so a later edit of the map cannot make its retry fail.
-- `practice_review` returns the block's points in rotation order: never
-  examined, then last answered weak, then partial, each least recently examined
+- `practice_review` returns the block's points in the order the next round asks
+  them. First come the points that the latest recorded round answered `weak`, then
+  those it answered `partial`, whether that round passed, failed or was a primer.
+  The others follow in rotation order: never examined, then last answered weak, then partial, each least recently examined
   first, then last answered mastered, fewest times mastered first and then least
   recently examined. Times mastered counts only `mastered` rounds, so a point
   once missed is not pushed back; `examined` still counts every round. Recency
   follows the order of the history entries, and ties keep the map's order.
   Points are read only from each entry's own Points section, before any learner
-  text. One exception comes before all of these: when the latest round passed with
-  one `partial` point, that point is first.
+  text. A point that left the map is skipped. The server orders the points but does not pick them:
+  the client sends the ones a round examines to `practice_block_template`, which locks them in any order.
 - The consumer sets `placement_interval: 14`, so a block whose learner chose
   **Test me now** in triage starts at stage 4 when that placement review passes.
 - Review canvases are written only to
@@ -787,8 +811,8 @@ history section and the rotation it shares with SD Blocks points.
 - `practice_design_outline` with `problem` returns `deep_dives`, each
   `{id, title, asked, last_result, last_asked}`, in asking order: never asked, then
   last answered weak, then partial, each least recently asked first, then last
-  answered mastered, fewest times mastered first and then least recently asked,
-  as for SD Blocks points. `asked` still counts every round.
+  answered mastered, fewest times mastered first and then least recently asked.
+  Unlike SD Blocks points, those missed in the latest round get no precedence. `asked` still counts every round.
   History comes from the review item `id`; with `concept_ids` nothing has been
   asked. The item id is never derived from the problem id. The list is empty for a
   problem without a row or a note without deep dives. A history whose rounds do not

@@ -16,8 +16,11 @@ export interface CloseoutCard {
   item_id: string;
   attempt_id: string;
   domain: string;
-  /** `archives`: this pass archives the item. `archived`: it already was, so nothing is scheduled. `unchanged`: not graded. */
-  schedule: { state: 'next' | 'archives' | 'archived' | 'unchanged'; next_review: string | null };
+  /**
+   * `archives`: this pass archives the item. `archived`: it already was, so nothing is scheduled. `unchanged`: not graded.
+   * `note` tells why a pass at the last step does not archive it.
+   */
+  schedule: { state: 'next' | 'archives' | 'archived' | 'unchanged'; next_review: string | null; note?: string };
   completed_on: string | null;
   results: CardRow[];
   /** Why some points were judged without their fixed checks. */
@@ -34,8 +37,8 @@ export interface CloseoutCard {
   buttons: { save: string | null; not_accepted: boolean; show_solution: boolean; reflection: boolean; changes: boolean; dispute: boolean; finish: boolean };
 }
 
-/** The round as checked against its item: `outcome` only when it can be recorded now, `scored` only when it is graded, `reflection` only when its record has it or will have it. */
-export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; scored?: ScoredAttempt; reflection?: string }
+/** The round as checked against its item: `outcome` only when it can be recorded now, `repeats` when that pass repeats the last step, `scored` only when it is graded, `reflection` only when its record has it or will have it. */
+export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; repeats?: boolean; scored?: ScoredAttempt; reflection?: string }
 
 const refuse = (code: string, guidance: string) => new PracticeError(code, undefined, guidance);
 
@@ -165,6 +168,8 @@ export function markChanges(card: CloseoutCard, prior: CloseoutCard | undefined,
   return { ...card, results };
 }
 
+const REPEATS = 'The round before this one failed, so this pass repeats the last step. The next pass archives the item.';
+
 export function buildCard(input: CloseoutInput, round: CheckedRound, files: CloseoutFile[]): CloseoutCard {
   const { topic, attempt, message, primer, continues, canvas_unavailable } = input, results = resultRows(message.results, round.scored);
   const pending = input.verdict === 'awaiting' && !round.recorded;
@@ -172,7 +177,7 @@ export function buildCard(input: CloseoutInput, round: CheckedRound, files: Clos
   const schedule: CloseoutCard['schedule'] = !attempt ? { state: 'unchanged', next_review: round.next_review }
     : round.archived ? { state: 'archived', next_review: null }
       : round.recorded ? { state: round.next_review === null ? 'archives' : 'next', next_review: round.next_review }
-        : { state: round.outcome!.next_review === null ? 'archives' : 'next', next_review: round.outcome!.next_review };
+        : { state: round.outcome!.next_review === null ? 'archives' : 'next', next_review: round.outcome!.next_review, ...(round.repeats ? { note: REPEATS } : {}) };
   const solution = message.best_solution, show = pending ? 'after_save' : solution?.shown ? 'now' : 'on_request';
   const suffix = continues ? ' & continue' : '';
   const save = !files.length ? null : !attempt ? 'Save canvas' : pending ? `Accepted - save${suffix}`
@@ -204,6 +209,7 @@ export function closingMarkdown(card: CloseoutCard) {
   const next = { next: `next review ${schedule.next_review}`, archives: 'this pass archives it', archived: 'archived, not scheduled',
     unchanged: `next review unchanged${schedule.next_review ? `: ${schedule.next_review}` : ''}` }[schedule.state];
   const parts = [`### ${HEADING[card.heading]} · ${card.title} · ${next}`];
+  if (schedule.note) parts.push(schedule.note);
   if (card.result_line) parts.push(card.result_line);
   if (card.results.length) {
     parts.push(['| Item | Result |', '| --- | --- |', ...card.results.map(row => `| ${cell(row.name)} | ${RESULT[row.result]}${row.note ? `: ${cell(row.note)}` : ''}${row.mark ? ` (${row.mark})` : ''} |`)].join('\n'));

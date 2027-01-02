@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { parseFrontmatter } from './frontmatter.js';
-import { PracticeWorkflow } from './practice-workflow.js';
+import { PracticeWorkflow, scheduleRule } from './practice-workflow.js';
 import { ReviewItems, serializeNote as serialize, type RoundOutcome } from './srs/review-items.js';
 import { criterionResultSchema, judge } from './srs/criteria.js';
 import { calendarDay, reviewProgress } from './srs/schedule.js';
@@ -88,8 +88,7 @@ export class Practice {
       registered: (domain): domain is PracticeDomain => domainSchema.safeParse(domain).success,
       policy: async domain => {
         const { schedule, policy } = await this.workflows.config(domainSchema.parse(domain));
-        return { criteria: policy!.pass_criteria, placementStage: policy!.placement_stage, schedule: { intervals: schedule.intervals,
-          stepBack: schedule.on_fail.step_back, retryDays: schedule.on_fail.retry_days, archiveAfterFinal: schedule.archive_after_final } };
+        return { criteria: policy!.pass_criteria, placementStage: policy!.placement_stage, schedule: scheduleRule(schedule) };
       },
     });
   }
@@ -226,7 +225,7 @@ export class Practice {
   async reviewProgress(id: string) {
     const progress = await this.afterSave(async () => {
       const [note, { schedule }] = await Promise.all([this.existingItem(id), this.workflows.config()]);
-      return note && reviewProgress(note.item, parseHistory(note.body), schedule);
+      return note && reviewProgress(note.item, parseHistory(note.body), scheduleRule(schedule));
     });
     return 'value' in progress ? progress.value : null;
   }

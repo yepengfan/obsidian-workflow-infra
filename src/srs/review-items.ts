@@ -7,8 +7,8 @@ import { parsePracticeNote } from '../practice-note.js';
 import { conceptIdSchema, REVIEW_ITEMS_PREFIX, reviewSummarySchema as summarySchema, slugSchema, type ReviewSummary } from '../practice-schema.js';
 import type { IndexedReview } from '../review-index.js';
 import { judge, type CriterionResult, type PassCriterion } from './criteria.js';
-import { renderEntry } from './history.js';
-import { nextSchedule, type ScheduleConfig } from './schedule.js';
+import { latestPassed, renderEntry } from './history.js';
+import { nextSchedule, passEffect, type ScheduleConfig, type ScheduleState } from './schedule.js';
 
 const text = z.string().max(12000);
 const requiredText = text.refine(value => value.trim().length > 0);
@@ -146,7 +146,8 @@ export class ReviewItems<Domain extends string> {
     const note = await this.note(id);
     await this.deps.policy(note.item.domain as Domain);
     if (note.item.status !== 'active') throw new PracticeError('review_archived');
-    return { ...summarySchema.parse(note.item), prompt: note.item.prompt, concept_ids: note.item.concept_ids, source: note.item.source ?? null,
+    const passed = latestPassed(note.metadata, note.body);
+    return { ...summarySchema.parse(note.item), last_result: passed === null ? null : passed ? 'passed' as const : 'failed' as const, prompt: note.item.prompt, concept_ids: note.item.concept_ids, source: note.item.source ?? null,
       revision: note.revision, ...(includeHistory ? { history: note.body } : {}) };
   }
 
@@ -166,33 +167,39 @@ export class ReviewItems<Domain extends string> {
     return { ...summarySchema.parse(metadata), concept_ids: metadata.concept_ids, created: true };
   }
 
+  private state({ item, metadata, body }: Awaited<ReturnType<typeof this.note>>): ScheduleState {
+    return { stage: item.stage, last_review: item.last_review, review_count: item.review_count, last_passed: latestPassed(metadata, body) };
+  }
+
   /** The outcome of an attempt from the item's current state, checked as `record` checks it. */
-  private outcome(item: Pick<ReviewSummary, 'stage' | 'last_review' | 'review_count'>, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'criteria' | 'placement'>) {
+  private outcome(item: ScheduleState, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'criteria' | 'placement'>) {
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.placement && policy.placementStage === undefined) throw new PracticeError('placement_not_supported');
     const { passed, unmet } = judge(policy.criteria, input.criteria);
     const change = nextSchedule(item, passed, input.completed_on, policy.schedule, input.placement ? policy.placementStage : undefined);
     const outcome: RoundOutcome = { passed, status: change.status, stage: change.stage, next_review: change.next_review, round: change.review_count };
-    return { unmet, change, outcome };
+    return { unmet, change, outcome, repeats: passed && passEffect(item, policy.schedule) === 'repeats' };
   }
 
   /**
    * What recording the attempt now would give, without writing anything. `recorded` is true for an attempt
    * the item already holds and `archived` for a new attempt at an archived item, which cannot be recorded.
+   * `repeats` is true for a pass that repeats the last stage; see `passEffect`.
    */
   async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement'>) {
     const policy = await this.deps.policy(topic.domain);
     const { passed } = judge(policy.criteria, input.criteria);
-    let item: Awaited<ReturnType<typeof this.note>>['item'] | undefined;
-    try { item = (await this.note(topic.id)).item; } catch (error) {
+    let note: Awaited<ReturnType<typeof this.note>> | undefined;
+    try { note = await this.note(topic.id); } catch (error) {
       if (!(error instanceof NoteError) || error.code !== 'note_unavailable') throw error;
     }
+    const item = note?.item;
     if (item && (item.domain !== topic.domain || item.title !== topic.title.trim())) throw new PracticeError('review_id_conflict');
     const existing = item !== undefined, next_review = item?.next_review ?? null;
     if (item?.attempt_ids.includes(input.attempt_id)) return { existing, next_review, passed, recorded: true as const, archived: false as const };
     if (item && item.status !== 'active') return { existing, next_review, passed, recorded: false as const, archived: true as const };
-    return { existing, next_review, passed, recorded: false as const, archived: false as const,
-      outcome: this.outcome(item ?? { stage: 0, last_review: null, review_count: 0 }, policy, input).outcome };
+    const { outcome, repeats } = this.outcome(note ? this.state(note) : { stage: 0, last_review: null, review_count: 0, last_passed: null }, policy, input);
+    return { existing, next_review, passed, recorded: false as const, archived: false as const, outcome, repeats };
   }
 
   /** Records one attempt exactly once, judges it and appends it to the practice history. */
@@ -203,7 +210,7 @@ export class ReviewItems<Domain extends string> {
     if (note.item.status !== 'active') throw new PracticeError('review_archived');
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.revision !== note.revision) throw new PracticeError('revision_conflict');
-    const { unmet, change, outcome } = this.outcome(note.item, policy, input), { passed } = outcome;
+    const { unmet, change, outcome } = this.outcome(this.state(note), policy, input), { passed } = outcome;
     if (input.expected && !isDeepStrictEqual(outcome, input.expected)) throw new PracticeError('round_outcome_changed');
     // last_result replaces the legacy last_outcome.
     const metadata: Record<string, unknown> = { ...note.metadata, ...change, last_result: passed ? 'passed' : 'failed',

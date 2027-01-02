@@ -5,7 +5,7 @@ import { reviewSummarySchema } from './practice-schema.js';
 import type { PassCriterion } from './srs/criteria.js';
 import { parseHistory, type HistoryEntry } from './srs/history.js';
 import { serializeNote } from './srs/review-items.js';
-import { nextSchedule, type ScheduleConfig } from './srs/schedule.js';
+import { nextSchedule, type ScheduleConfig, type ScheduleState } from './srs/schedule.js';
 
 /**
  * One-off migration of review items to the global schedule rule. Every item
@@ -64,13 +64,13 @@ export function migrateReview(id: string, text: string, policy: MigrationPolicy)
     const domain = domainSchema.parse(summary.domain);
     const history = parseHistory(body);
     if (history.length !== summary.review_count) throw new PracticeError('history_count_mismatch');
-    let state = { stage: 0, review_count: 0, last_review: null as string | null };
+    let state: ScheduleState = { stage: 0, review_count: 0, last_review: null, last_passed: null };
     let schedule: ReturnType<typeof nextSchedule> | undefined;
     for (const entry of history) {
       const placementStage = entry.placement ? policy.placementStages?.[domain] : undefined;
       if (entry.placement && placementStage === undefined) throw new PracticeError('placement_not_supported');
       schedule = nextSchedule(state, entry.passed, entry.date, policy.schedule, placementStage);
-      state = schedule;
+      state = { ...schedule, last_passed: entry.passed };
       row.entries.push({ date: entry.date, round: entry.round, result: entry.result, passed: entry.passed,
         unmet: unmetCriteria(entry, domain, policy.criteria[domain]), stage: schedule.stage, next_review: schedule.next_review });
     }
