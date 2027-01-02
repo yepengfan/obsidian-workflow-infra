@@ -11,8 +11,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   cards and breakdowns are read-only.
 - `practice_review` on an SD Blocks item returns `block.points` already in the
   **Asking order** of `Learning/Practice/Review/AGENTS.md`. Take the scenario's
-  points from the top, and never skip the first one when the latest review passed and
-  left it `partial`. Do not reorder them by `examined`, which counts every
+  points from the top, and never skip one that the latest recorded round left `weak` or
+  `partial`: these come first. Do not reorder them by `examined`, which counts every
   round, not only mastered ones. Never show the
   learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer, including animations with play, pause,
