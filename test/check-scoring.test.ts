@@ -221,10 +221,13 @@ describe('the next round', () => {
     await env.finish(round([own('door-left-open', 'mastered')], [], {}, { attempt_id: 'round-2', completed_on: '2026-11-15', criteria: blockRound(undefined).attempt!.criteria }));
     expect(await env.order()).toEqual(['unasked-full-lockers', 'expired-pickup-code', 'reserve-a-locker', 'door-left-open']);
   });
-  it('keeps the usual order after a fail', async () => {
+  it('starts with the points missed in a fail, weak before partial', async () => {
     const env = setup(); await env.open(two);
     await env.finish(round([judged(two[0]!, all), judged(two[1]!, some)], ['within_time_limit']));
-    expect(await env.order()).toEqual(['door-left-open', 'unasked-full-lockers', 'expired-pickup-code', 'reserve-a-locker']);
+    expect(await env.order()).toEqual(['expired-pickup-code', 'door-left-open', 'unasked-full-lockers', 'reserve-a-locker']);
+    const both = setup(); await both.open(two);
+    await both.finish(round([judged(two[0]!, some), judged(two[1]!, none)]));
+    expect(await both.order()).toEqual(['expired-pickup-code', 'reserve-a-locker', 'door-left-open', 'unasked-full-lockers']);
   });
   it('counts the partial point in the coverage like any other', async () => {
     const env = setup(); await env.open(two);

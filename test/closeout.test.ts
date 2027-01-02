@@ -7,8 +7,10 @@ import { NoteError } from '../src/paths.js';
 import { Practice } from '../src/practice.js';
 import { PracticeNotes } from '../src/practice-note.js';
 import { parseFrontmatter } from '../src/frontmatter.js';
-import { algorithm, algorithmRound, blockRound, clock, design, designRound, index, itemPath, prefix, progressPath, reviewCanvas, scene, sessionCanvas, today, ungradedRound, VaultStore } from './closeout-fixtures.js';
+import { migrateReview } from '../src/review-migration.js';
+import { algorithm, algorithmRound, blockRound, clock, design, designRound, index, itemPath, practiceModule, prefix, progressPath, reviewCanvas, scene, sessionCanvas, today, ungradedRound, VaultStore } from './closeout-fixtures.js';
 import { runtimeSettings } from './runtime-fixtures.js';
+import { KEEP_STAGE, rule, STEP_BACK, withOnFail } from './schedule-fixtures.js';
 
 const settings = runtimeSettings({ prefix, practice: { enabled: true, writesEnabled: true, timeZone: 'Australia/Brisbane' } });
 
@@ -410,7 +412,7 @@ describe('the learner\'s reflection', () => {
 });
 
 describe('review progress after the save', () => {
-  const module = 'system/modules/practice-review/module.md', steps = [1, 3, 7, 14, 30];
+  const module = practiceModule, steps = [1, 3, 7, 14, 30];
   const note = (status: string, stage: number, next: string | null) => `---\nid: ${blockItem}\ndomain: sd-blocks\ntitle: Parcel Lockers\nstatus: ${status}\nprompt: p\nreview_count: 1\nstage: ${stage}\nlast_review: 2026-10-01\nnext_review: ${next}\nattempt_ids: [earlier]\n---\n## Practice history\n\n\n### 2026-10-01 \u00b7 Round 1\n\n**independent** \u00b7 Next review 2026-11-20\n`;
   const saved = async (env: ReturnType<typeof setup>, input: CloseoutInput) => { const { preview_id } = await env.preview(input); await env.saveAll(preview_id); return env.status(preview_id); };
 
@@ -425,7 +427,7 @@ describe('review progress after the save', () => {
     const env = setup(); if (stage !== null) env.store.set(itemPath(blockItem), note('active', stage, '2026-11-20'));
     const status = await saved(env, blockRound(await env.stage(reviewCanvas), unmet, { attempt }));
     expect(status).toMatchObject({ state: 'saved', result: { stage: expected.stage } });
-    expect(status.progress).toEqual({ steps, archived: false, retry: false, placed: false, ...expected });
+    expect(status.progress).toEqual({ steps, archived: false, retry: false, placed: false, next_pass: expected.archived ? null : 'moves_up', ...expected });
   });
 
   it('tells it without a result for an item that was archived already, and for a round that is not graded', async () => {
@@ -454,5 +456,95 @@ describe('review progress after the save', () => {
     env.store.read = (key, ...rest) => key.endsWith(module) ? failure() : read(key, ...rest);
     const status = await env.status(preview_id);
     expect(status).toMatchObject({ state: 'saved', result: { round: 1, coverage: { status: 'ready' } } }); expect(status).not.toHaveProperty('progress');
+  });
+});
+
+describe('the card and the record over several rounds', () => {
+  const DAY = 24 * 60 * 60 * 1000, steps = [1, 3, 7, 14, 30], wait = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;
+  const on = (env: ReturnType<typeof setup>, settings: typeof KEEP_STAGE) => env.store.set(practiceModule, withOnFail(env.store.text(practiceModule)!, settings));
+  const settings = { 'keeps its stage': KEEP_STAGE, 'steps back': STEP_BACK };
+  /** Saves one round per letter from the card, each on the day it is due: P passes, F fails and L is a primer. */
+  async function play(env: ReturnType<typeof setup>, results: string) {
+    const seen = [];
+    for (const letter of results) {
+      const before = env.store.text(itemPath(blockItem)) ? env.item(blockItem).metadata : undefined, count = Number(before?.review_count ?? 0), date = String(before?.next_review ?? today);
+      env.time.now = Date.parse(`${date}T02:00:00Z`);
+      const change = { canvas_unavailable: true, attempt: { attempt_id: `round-${count + 1}`, completed_on: date } };
+      const preview = await env.preview(blockRound(undefined, { P: [], F: ['points_answered'], L: ['no_substantive_help'] }[letter], letter === 'L' ? { ...change, primer: true } : change));
+      await env.saveAll(preview.preview_id);
+      const { metadata } = env.item(blockItem), { progress, result } = await env.status(preview.preview_id), archived = metadata.status === 'archived';
+      // What the card showed before the save, what is recorded and what it shows after the save are one and the same.
+      expect(preview.card.schedule).toMatchObject({ state: archived ? 'archives' : 'next', next_review: metadata.next_review });
+      expect(preview.closing_message.split('\n')[0]).toContain(archived ? 'this pass archives it' : `next review ${String(metadata.next_review)}`);
+      expect(result).toMatchObject({ passed: letter === 'P', stage: metadata.stage, next_review: metadata.next_review, status: metadata.status, coverage: { status: 'ready' } });
+      expect(progress).toMatchObject({ stage: metadata.stage, archived, retry: letter !== 'P' });
+      seen.push({ stage: metadata.stage, wait: archived ? 'archived' : wait(date, String(metadata.next_review)), note: preview.card.schedule.note, text: preview.closing_message, next_pass: progress!.next_pass });
+    }
+    return seen;
+  }
+
+  describe.each(Object.entries(settings))('where a fail %s', (_name, onFail) => {
+    it.each([0, 1, 2, 3, 4, 5].flatMap(stage => ['P', 'F', 'FF', 'FP', 'FPP', 'FFPP', 'FPFPP'].map(then => 'P'.repeat(stage) + then)).concat('LP', 'LFPP'))('agree after %s, and a replay gives the same', async results => {
+      const env = setup(); on(env, onFail);
+      // No round follows the one that archives the item.
+      const played = []; for (const letter of results) { played.push(...await play(env, letter)); if (env.item(blockItem).metadata.status === 'archived') break; }
+      for (const [index, round] of played.entries()) {
+        const passed = results[index] === 'P', before = played[index - 1], promised = index ? before!.next_pass : 'moves_up';
+        if (passed) expect({ moves_up: round.stage === Number(before?.stage ?? 0) + 1, repeats: round.stage === 5 && round.wait === 30 && before?.stage === 5, archives: round.wait === 'archived' }).toMatchObject({ [promised!]: true });
+        else expect(round.wait).toBe(onFail === STEP_BACK ? 1 : Math.min(3, steps[Math.max(Number(round.stage), 1) - 1]!));
+        // Only a pass that repeats the last step says why it does not archive.
+        expect(round.note !== undefined).toBe(passed && promised === 'repeats'); expect(round.text.includes('repeats the last step')).toBe(round.note !== undefined);
+      }
+      const { row } = migrateReview(blockItem, env.store.text(itemPath(blockItem))!, { schedule: rule(onFail), placementStages: { 'sd-blocks': 4 },
+        criteria: { algorithm: [], 'system-design': [], 'sd-blocks': [] } });
+      expect(row).toMatchObject({ changed: false }); expect(row.error).toBeUndefined(); expect(row.entries.map(entry => entry.stage)).toEqual(played.map(round => round.stage));
+    });
+  });
+
+  it('repeats the last step once after a fail there, and says so in the preview, the text and the saved card', async () => {
+    const env = setup(); on(env, KEEP_STAGE);
+    const played = await play(env, 'PPPPPFP');
+    expect(played.slice(-3).map(({ stage, wait, next_pass }) => [stage, wait, next_pass])).toEqual([[5, 30, 'archives'], [5, 3, 'repeats'], [5, 30, 'archives']]);
+    expect(played.at(-1)!.text.split('\n\n').slice(0, 2)).toEqual([expect.stringMatching(/^### \u2705 PASS \u00b7 Parcel Lockers \u00b7 next review \d{4}-\d\d-\d\d$/u),
+      'The round before this one failed, so this pass repeats the last step. The next pass archives the item.']);
+    expect(env.item(blockItem).metadata).toMatchObject({ status: 'active', stage: 5 }); expect(env.item(blockItem).metadata).not.toHaveProperty('archived_on');
+    expect(await play(env, 'P')).toMatchObject([{ stage: 5, wait: 'archived', next_pass: null }]);
+  });
+
+  it('goes on after a fail from before the settings changed, and finds the result of an old item in its history', async () => {
+    const env = setup(); await play(env, 'PPPPPF'); expect(env.item(blockItem).metadata).toMatchObject({ stage: 4 });
+    on(env, KEEP_STAGE);
+    expect((await play(env, 'PP')).map(({ stage, wait, note }) => [stage, wait, note])).toEqual([[5, 30, undefined], [5, 'archived', undefined]]);
+    const old = setup(); on(old, KEEP_STAGE); await play(old, 'PPPPPF');
+    old.store.set(itemPath(blockItem), old.store.text(itemPath(blockItem))!.replace(/^last_result: .*\n/mu, ''));
+    expect(await play(old, 'P')).toMatchObject([{ stage: 5, wait: 30 }]);
+  });
+
+  it('retries a failed placement the next day, and places a familiar block as before', async () => {
+    for (const [unmet, next_review] of [[['points_answered'], '2026-11-15'], [[], '2026-11-28']] as const) {
+      const env = setup(); on(env, KEEP_STAGE);
+      const { card, preview_id } = await env.preview(blockRound(undefined, [...unmet], { canvas_unavailable: true, attempt: { placement: true } }));
+      await env.saveAll(preview_id);
+      expect(card.schedule).toEqual({ state: 'next', next_review }); expect(env.item(blockItem).metadata).toMatchObject({ next_review });
+    }
+  });
+
+  it('counts an early retry, and schedules the next one from that day', async () => {
+    const env = setup(); on(env, KEEP_STAGE); await play(env, 'PPPPPF');
+    const { last_review } = env.item(blockItem).metadata, attempt = { attempt_id: 'early', completed_on: String(last_review) };
+    env.time.now = Date.parse(`${attempt.completed_on}T05:00:00Z`);
+    const { card, preview_id } = await env.preview(blockRound(undefined, [], { canvas_unavailable: true, attempt })); await env.saveAll(preview_id);
+    expect(wait(attempt.completed_on, card.schedule.next_review!)).toBe(30); expect(env.item(blockItem).metadata).toMatchObject({ status: 'active', stage: 5, next_review: card.schedule.next_review });
+  });
+
+  it('records nothing when the settings change a previewed result, and still saves a preview stored before the card knew the note', async () => {
+    const ready = async () => { const env = setup(); on(env, KEEP_STAGE); await play(env, 'PPPPPF'); const date = String(env.item(blockItem).metadata.next_review); env.time.now = Date.parse(`${date}T02:00:00Z`);
+      return { env, ...await env.preview(blockRound(undefined, [], { canvas_unavailable: true, attempt: { attempt_id: 'retry', completed_on: date } })) }; };
+    const changed = await ready(), record = changed.env.store.text(itemPath(blockItem)); on(changed.env, STEP_BACK);
+    expect(await changed.env.commit(changed.preview_id)).toMatchObject({ state: 'outdated', saved: [] }); expect(changed.env.store.text(itemPath(blockItem))).toBe(record);
+    const { env, preview_id } = await ready(), key = [...env.store.files.keys()].find(name => name.includes('canvas-reviews/closeout/') && env.store.files.get(name)!.includes(preview_id))!;
+    const old = JSON.parse(env.store.files.get(key)!) as { content: { card: { schedule: { note?: string } } } }; expect(old.content.card.schedule.note).toBeDefined(); delete old.content.card.schedule.note;
+    env.store.files.set(key, JSON.stringify(old));
+    expect(await env.saveAll(preview_id)).toMatchObject({ state: 'saved' }); expect(env.item(blockItem).metadata).toMatchObject({ stage: 5, status: 'active' });
   });
 });

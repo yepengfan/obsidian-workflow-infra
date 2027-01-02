@@ -50,6 +50,22 @@ export function renderEntry(input: { date: string; round: number; passed: boolea
   return entry;
 }
 
+/**
+ * Whether an item's latest recorded round passed, null without one. Its
+ * history decides, as in a replay. Only when that cannot be read back as the
+ * item's rounds does its `last_result` decide, which older items may lack.
+ */
+export function latestPassed(metadata: Readonly<Record<string, unknown>>, body: string): boolean | null {
+  if (metadata.review_count === 0) return null;
+  try {
+    const history = parseHistory(body);
+    if (history.length === metadata.review_count) return history.at(-1)!.passed;
+  } catch (error) {
+    if (!(error instanceof PracticeError)) throw error;
+  }
+  return metadata.last_result === 'passed' ? true : metadata.last_result === 'failed' ? false : null;
+}
+
 /** Whether an entry `renderEntry` wrote holds exactly this reflection. */
 export function holdsReflection({ text }: HistoryEntry, reflection: string) {
   const first = /^#### (My reflection|Submission|Feedback)\n\n/mu.exec(text);

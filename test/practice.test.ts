@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import bundle from '../workflows/practice.json' with { type: 'json' };
 import reviewAttempts from './fixtures/review-attempts.json' with { type: 'json' };
+import stepBackAttempts from './fixtures/review-attempts-step-back.json' with { type: 'json' };
 import { parseHistory } from '../src/srs/history.js';
 import { Practice, finishRoundSchema, recordReviewSchema, validatePracticeWritePath } from '../src/practice.js';
 import { parseObservations, renderProfile, type StoredObservation } from '../src/design-profile.js';
@@ -15,11 +16,12 @@ import { reviewSummarySchema } from '../src/practice-schema.js';
 import { practiceSkill, registerPracticeTools } from '../src/practice-tools.js';
 import type { IndexedReview, ReviewIndex, SessionIndex } from '../src/review-index.js';
 import { owner, runtimeSettings } from './runtime-fixtures.js';
+import { STEP_BACK, withOnFail } from './schedule-fixtures.js';
 
 const root = 'Vault/';
 const items = root + 'Learning/Practice/Review/Items/';
 const configPath = root + 'system/modules/practice-review/module.md';
-const moduleText = bundle.documents['system/modules/practice-review/module.md'].text;
+const moduleText = withOnFail(bundle.documents['system/modules/practice-review/module.md'].text, STEP_BACK);
 const moduleNote = parseFrontmatter(moduleText)!;
 const configuredConsumers = z.record(z.string(), z.record(z.string(), z.unknown())).parse(moduleNote.metadata.consumers);
 const configuredLimits = Object.fromEntries(Object.entries(configuredConsumers).map(([domain, consumer]) => [domain, z.number().parse(consumer.time_limit)]));
@@ -957,11 +959,13 @@ it('saves an exact reviewed scene from ChatGPT by receipt and conditionally over
   } finally { await client.close(); }
 });
 
-it.each(['practice_record_review', 'practice_finish_round'])('executes the shared attempt sample through %s with duplicate and concurrent registration', async name => {
+const samples = { 'keeps the stage after a fail': reviewAttempts, 'steps back after a fail': stepBackAttempts };
+it.each(['practice_record_review', 'practice_finish_round'].flatMap(name => Object.entries(samples).map(([rule, sample]) => [name, rule, sample] as const)))('executes the shared attempt sample through %s, where the schedule %s, with duplicate and concurrent registration', async (name, _rule, reviewAttempts) => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
   const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
+  store.files.set(configPath, withOnFail(moduleText, reviewAttempts.schedule));
   let day = reviewAttempts.attempts[0]!.date;
   const practice = new Practice(store, index, options, AbortSignal.timeout(10000),
     { writer: store, now: () => new Date(day + 'T02:00:00Z') });
@@ -1628,7 +1632,7 @@ describe('SD Blocks', () => {
     expect(await practice.finishRound({ topic, attempt: blockAttempt({ attempt_id: 'block-2', criteria: criteria('sd-blocks', ['points_answered']),
       points: [{ id: 'occ', result: 'weak', evidence: 'Forgot the retry.' }, { id: 'conditional-write', result: 'partial', evidence: 'Guard unclear.' }] }) }))
       .toMatchObject({ review_count: 2, stage: 3, next_review: '2026-11-15' });
-    expect(await rotation(practice)).toEqual([['pessimistic-lock', 0, null], ['occ', 2, 'weak'], ['conditional-write', 1, 'partial'], ['high-contention', 1, 'mastered']]);
+    expect(await rotation(practice)).toEqual([['occ', 2, 'weak'], ['conditional-write', 1, 'partial'], ['pessimistic-lock', 0, null], ['high-contention', 1, 'mastered']]);
     expect(((await practice.workflow('sd-blocks')) as unknown as { blocks: unknown }).blocks).toMatchObject([{ item: { id, status: 'active', stage: 3, next_review: '2026-11-15' } }, { item: null }]);
     await expect(practice.finishRound({ topic, attempt: blockAttempt({ attempt_id: 'block-3', placement: true }) })).rejects.toThrow('placement_requires_first_attempt');
   });
@@ -1651,7 +1655,71 @@ describe('SD Blocks', () => {
     const failed = criteria('sd-blocks', ['points_answered']);
     await practice.finishRound({ topic, attempt: blockAttempt({ criteria: failed, points: [weak('pessimistic-lock')] }) });
     await practice.finishRound({ topic, attempt: blockAttempt({ attempt_id: 'block-2', criteria: failed, points: [weak('conditional-write')] }) });
-    expect((await rotation(practice)).slice(2)).toEqual([['pessimistic-lock', 1, 'weak'], ['conditional-write', 1, 'weak']]);
+    // Only the later one is the latest round; the earlier miss keeps its place after the points never examined.
+    expect(await rotation(practice)).toEqual([['conditional-write', 1, 'weak'], ['occ', 0, null], ['high-contention', 0, null], ['pessimistic-lock', 1, 'weak']]);
+  });
+
+  describe('the points missed in the latest round', () => {
+    type Result = 'mastered' | 'partial' | 'weak';
+    const env = () => {
+      const { store } = setup(); let day = '2026-11-14';
+      const practice = () => new Practice(store, new FileIndex(store), settings(), AbortSignal.timeout(10000), { writer: store, now: () => new Date(day + 'T02:00:00Z') });
+      const round = (on: string, results: Record<string, Result>, extra: object = {}) => {
+        day = on;
+        return practice().finishRound({ topic, attempt: blockAttempt({ attempt_id: `block-${on}`, completed_on: on, criteria: criteria('sd-blocks', Object.values(results).every(result => result === 'mastered') ? [] : ['points_answered']),
+          points: Object.entries(results).map(([point, result]) => ({ id: point, result, evidence: 'e' })), ...extra }) });
+      };
+      const rows = async () => (await practice().review(id) as unknown as { block: { points: { id: string; last_result: Result | null; last_examined: string | null }[] } }).block.points;
+      return { store, round, rows, order: async () => (await rows()).map(row => row.id) };
+    };
+
+    it('come first, weak before partial, each in the usual order, whatever the order they were sent in', async () => {
+      const both = env(); await both.round('2026-11-14', { 'high-contention': 'partial', occ: 'weak' });
+      expect(await both.order()).toEqual(['occ', 'high-contention', 'conditional-write', 'pessimistic-lock']);
+      const weak = env(); await weak.round('2026-11-14', { 'high-contention': 'weak', 'pessimistic-lock': 'weak', occ: 'mastered' });
+      expect(await weak.order()).toEqual(['pessimistic-lock', 'high-contention', 'conditional-write', 'occ']);
+    });
+
+    it('count after a primer like after any other round', async () => {
+      const primer = (unmet: string[]) => ({ criteria: criteria('sd-blocks', ['no_substantive_help', ...unmet]) });
+      const missed = env(); await missed.round('2026-11-14', { occ: 'partial', 'pessimistic-lock': 'mastered' }, primer(['points_answered']));
+      expect(await missed.order()).toEqual(['occ', 'conditional-write', 'high-contention', 'pessimistic-lock']);
+      const mastered = env(); await mastered.round('2026-11-14', { occ: 'mastered', 'pessimistic-lock': 'mastered' }, primer([]));
+      expect(await mastered.order()).toEqual(['conditional-write', 'high-contention', 'pessimistic-lock', 'occ']);
+    });
+
+    it('keep their result and date when a later round does not examine them, and then lose their place', async () => {
+      const { round, rows } = env();
+      await round('2026-11-12', { occ: 'weak', 'high-contention': 'partial' });
+      // The newest last_examined with a weak or partial result is how the coach recognises them.
+      expect((await rows()).slice(0, 2)).toMatchObject([{ id: 'occ', last_result: 'weak', last_examined: '2026-11-12' }, { id: 'high-contention', last_result: 'partial', last_examined: '2026-11-12' }]);
+      await round('2026-11-14', { 'conditional-write': 'mastered' });
+      expect(await rows()).toMatchObject([{ id: 'pessimistic-lock', last_result: null, last_examined: null }, { id: 'occ', last_result: 'weak', last_examined: '2026-11-12' },
+        { id: 'high-contention', last_result: 'partial', last_examined: '2026-11-12' }, { id: 'conditional-write', last_result: 'mastered', last_examined: '2026-11-14' }]);
+    });
+
+    it('do not change when a recorded attempt is sent again with other results', async () => {
+      const { round, order } = env(), results: Record<string, Result> = { occ: 'weak', 'pessimistic-lock': 'mastered' };
+      await round('2026-11-14', results);
+      await round('2026-11-14', { occ: 'mastered', 'pessimistic-lock': 'weak' });
+      expect(await order()).toEqual(['occ', 'conditional-write', 'high-contention', 'pessimistic-lock']);
+    });
+
+    it('leave out a point that is no longer in the map', async () => {
+      const { store, round, order } = env();
+      await round('2026-11-14', { occ: 'weak', 'high-contention': 'partial' });
+      store.files.set(blockMapPath, blockMapText.replace('- occ: ', '- version-check: '));
+      expect(await order()).toEqual(['high-contention', 'conditional-write', 'pessimistic-lock', 'version-check']);
+    });
+  });
+
+  it.each([[[], 'passed'], [['points_answered'], 'failed']])('tells the latest result with the prompt of a review (unmet: %j)', async (unmet, result) => {
+    const { store, practice } = setup(), key = items + id + '.md';
+    await practice.add(topic); expect(await practice.review(id)).toMatchObject({ last_result: null });
+    await practice.finishRound({ topic, attempt: blockAttempt({ criteria: criteria('sd-blocks', unmet), points: unmet.length ? [{ ...points[0], result: 'weak' }] : points }) });
+    const review = await practice.review(id); expect(review).toMatchObject({ last_result: result }); expect(review).not.toHaveProperty('history');
+    // An old item has no saved result, so its history tells.
+    store.files.set(key, store.files.get(key)!.replace(/^last_result: .*\n/mu, '')); expect(await practice.review(id)).toMatchObject({ last_result: result });
   });
 
   it('reads the notes its map links while System Design is off, and nothing else of System Design', async () => {

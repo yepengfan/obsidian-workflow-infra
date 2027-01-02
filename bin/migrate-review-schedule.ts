@@ -3,7 +3,7 @@ import path from 'node:path';
 import { domainSchema, practiceDomains } from '../src/practice-domains.js';
 import { parsePracticeNote } from '../src/practice-note.js';
 import { REVIEW_ITEMS_PREFIX } from '../src/practice-schema.js';
-import { passCriteria, reviewConfig } from '../src/practice-workflow.js';
+import { passCriteria, reviewConfig, scheduleRule } from '../src/practice-workflow.js';
 import { migrateReview, type MigrationPolicy } from '../src/review-migration.js';
 
 // Replays every review item in a local vault under the global schedule rule.
@@ -21,8 +21,7 @@ if (!vault || (reportIndex >= 0 && !reportPath)) {
 const note = async (relative: string) => parsePracticeNote(await readFile(path.join(vault, relative), 'utf8')).metadata;
 const config = reviewConfig(await note('system/modules/practice-review/module.md'));
 const policy: MigrationPolicy = {
-  schedule: { intervals: config.schedule.intervals, stepBack: config.schedule.on_fail.step_back,
-    retryDays: config.schedule.on_fail.retry_days, archiveAfterFinal: config.schedule.archive_after_final },
+  schedule: scheduleRule(config.schedule),
   criteria: Object.fromEntries(await Promise.all(domainSchema.options.map(async domain =>
     [domain, passCriteria((await note(practiceDomains[domain].module)).pass_criteria, config.shared_criteria)]))) as MigrationPolicy['criteria'],
   // A consumer's placement interval names the stage a passed placement moves to.

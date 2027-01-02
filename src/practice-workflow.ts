@@ -7,7 +7,7 @@ import { domainSchema, practiceDocuments, practiceDomains, sharedPracticeDocumen
 import { slugSchema } from './practice-schema.js';
 import type { PracticeOptions } from './practice-options.js';
 import { criterionIdSchema, type PassCriterion } from './srs/criteria.js';
-import { calendarDay } from './srs/schedule.js';
+import { calendarDay, type ScheduleConfig } from './srs/schedule.js';
 
 const days = z.number().int().min(1).max(3650);
 const criterionSchema = z.strictObject({ id: criterionIdSchema, rule: z.string().trim().min(1).max(500) });
@@ -37,6 +37,10 @@ export function reviewConfig(metadata: Record<string, unknown>) {
   if (!parsed.success) throw new PracticeError('invalid_practice_config');
   return parsed.data;
 }
+
+/** The manifest's `schedule` as the scheduling rule takes it. */
+export const scheduleRule = ({ intervals, on_fail, archive_after_final }: ModuleConfig['schedule']): ScheduleConfig =>
+  ({ intervals, stepBack: on_fail.step_back, retryDays: on_fail.retry_days, archiveAfterFinal: archive_after_final });
 
 /** Resolves shared references; an unknown reference or a repeated id is invalid. */
 export function passCriteria(declared: unknown, shared: readonly PassCriterion[]): PassCriterion[] {

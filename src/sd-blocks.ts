@@ -70,22 +70,18 @@ export interface PointRotation {
   last_examined: string | null;
 }
 
-/** The one point a passed latest round left partial. Only a round scored by fixed checks can pass that way. */
-function passedPartial(history: readonly HistoryEntry[]) {
-  if (!history.at(-1)?.passed) return undefined;
-  const partial = examinedRounds(HEADING, history).at(-1)!.answers.filter(answer => answer.result === 'partial');
-  return partial.length === 1 ? partial[0]!.id : undefined;
-}
-
 /**
- * The block's points in the order the next review should examine them; see
- * `examinedRotation`. The point a passed latest round left partial comes
- * first, even before points never examined.
+ * The block's points in the order the next review should examine them. Those
+ * the latest round answered weak, then partial, come first, even before points
+ * never examined, whether that round passed, failed or was a primer. The rest
+ * follow `examinedRotation`, which also orders points with the same result.
  */
 export function pointRotation(block: Block, history: readonly HistoryEntry[]): PointRotation[] {
-  const first = passedPartial(history), rows = examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
+  const latest = new Map(examinedRounds(HEADING, history).at(-1)?.answers.map(answer => [answer.id, answer.result]));
+  const rows = examinedRotation(HEADING, block.points, history).map(({ target, count, last_result, last_date }) =>
     ({ id: target.id, text: target.text, examined: count, last_result, last_examined: last_date }));
-  return [...rows.filter(row => row.id === first), ...rows.filter(row => row.id !== first)];
+  const missed = (result: ExaminedResult) => rows.filter(row => latest.get(row.id) === result);
+  return [...new Set([...missed('weak'), ...missed('partial'), ...rows])];
 }
 
 /**

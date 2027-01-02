@@ -132,16 +132,18 @@ async function startCloseout(App) {
     if (settled) kind = 'recorded';
     const [tone, name, word] = HEADINGS[kind], { state } = view.schedule;
     const next = saved && result ? result.next_review : view.schedule.next_review;
-    let line;
-    if (['closed', 'replaced', 'expired', 'outdated'].includes(status.state) && !status.recorded) line = 'Not recorded from this card';
-    else if (settled) line = 'The result and next review date are in the review record';
+    let line, note = view.schedule.note;
+    // It explains this pass, so it goes once a later round decides where the item stands.
+    if (saved && !(result?.passed && result.round === result.review_count)) note = undefined;
+    if (['closed', 'replaced', 'expired', 'outdated'].includes(status.state) && !status.recorded) { line = 'Not recorded from this card'; note = undefined; }
+    else if (settled) { line = 'The result and next review date are in the review record'; note = undefined; }
     else if (state === 'archived') line = 'Archived, not scheduled';
     else if (state === 'unchanged') line = next ? 'Next review unchanged: ' + day(next) : 'Next review unchanged: none is scheduled';
     else if (saved && result ? result.status === 'archived' : state === 'archives') line = saved ? 'Archived: every review is passed' : 'This pass archives it: every review is passed';
     else if (view.heading === 'pending' && !saved) line = 'Next review ' + day(next) + ' if the judge accepts it';
     else if (!status.recorded && (status.saved.length || status.failed)) line = 'Not recorded yet. Next review will be ' + day(next);
     else line = 'Next review ' + day(next) + distance(next);
-    return el('header', { class:'head' }, el('div', null, el('h2', null, view.title), el('p', { class:'next' }, line)), el('span', { class:'badge ' + tone }, icon(name), word));
+    return el('header', { class:'head' }, el('div', null, el('h2', null, view.title), el('p', { class:'next' }, line), note && el('p', { class:'next' }, note)), el('span', { class:'badge ' + tone }, icon(name), word));
   }
   function table() {
     const { card:view } = data, column = view.domain === 'sd-blocks' ? 'Point' : view.domain === 'system-design' ? 'Objective' : 'Check';
@@ -203,6 +205,8 @@ async function startCloseout(App) {
         return el('li', null, icon(look[0], look[1]), el('span', null, file.key === 'record' && status.reflection_differs ? 'Review record' : file.label, why && el('span', { class:'why' }, why)), el('span', { class:'st' }, look[2]));
       })), view.canvas_unavailable && view.files.length > 0 && el('p', { class:'said' }, 'Record only, no canvas.'));
   }
+  /** What the next pass does, by the server's own rule. */
+  const PASSES = { repeats:' A pass repeats it once, and the pass after that archives the item.', archives:' A pass archives the item.', stays:' A pass repeats it.' };
   const days = count => count + (count === 1 ? ' day' : ' days');
   /** The schedule's steps: those passed, the one the item is at, and what is still to come. */
   function progress() {
@@ -210,7 +214,7 @@ async function startCloseout(App) {
     if (!found?.steps?.length) return null;
     const { steps, stage, archived, retry, placed } = found, finished = archived && stage === steps.length, next = steps[stage], notes = [], step = number => 'the ' + steps[number - 1] + '\u2011day step';
     const look = number => finished || (number < stage && !placed) ? 'done' : number < stage ? 'skip' : number === stage && !archived ? retry ? 'here retry' : 'here' : '';
-    if (retry) notes.push((stage ? 'Now at ' + step(stage) + '.' : 'Now before the first step.') + (next ? ' A pass moves on to ' + step(stage + 1) + '.' : ''));
+    if (retry) notes.push((stage ? 'Now at ' + step(stage) + '.' : 'Now before the first step.') + (next ? ' A pass moves on to ' + step(stage + 1) + '.' : PASSES[found.next_pass] ?? ''));
     if (placed && stage > 1) notes.push('Placed at ' + step(stage) + '. The steps before it are skipped.');
     if (status.result && status.result.review_count > status.result.round) notes.push('Later rounds are saved too. This is where the item stands now.');
     const place = finished ? 'all ' + steps.length + ' steps passed' : archived ? 'archived' : stage ? 'at step ' + stage + ' of ' + steps.length + ', ' + days(steps[stage - 1]) : 'before step 1 of ' + steps.length;

@@ -8,9 +8,9 @@ import { dateSchema, type ReviewSummary } from '../practice-schema.js';
  */
 export interface ScheduleConfig {
   readonly intervals: readonly number[];
-  /** Stages a failed attempt drops, never below 0. */
+  /** Stages a failed attempt drops, never below 0. With 0 it keeps its stage. */
   readonly stepBack: number;
-  /** Days until a failed attempt is retried. */
+  /** Days until a failed attempt is retried, never longer than the wait of its stage after the fail. */
   readonly retryDays: number;
   /** Whether passing at the top stage archives the item. */
   readonly archiveAfterFinal: boolean;
@@ -18,6 +18,19 @@ export interface ScheduleConfig {
 
 /** The review fields one recorded attempt changes. */
 export type ScheduleChange = Pick<ReviewSummary, 'stage' | 'next_review' | 'last_review' | 'review_count' | 'status'> & { archived_on?: string };
+
+/** What the schedule needs to know about an item before its next attempt. */
+export type ScheduleState = Pick<ReviewSummary, 'stage' | 'last_review' | 'review_count'> & {
+  /** Whether the latest recorded round passed; null without one, or when an old item does not tell. */
+  last_passed: boolean | null;
+};
+
+/**
+ * What a pass does to an item: it moves up one stage, `repeats` the last one
+ * once because the round before failed there, `archives` the item, or `stays`
+ * at the last stage on a schedule that archives nothing.
+ */
+export type PassEffect = 'moves_up' | 'repeats' | 'archives' | 'stays';
 
 /** Where an item stands on the schedule's steps, as its saved rounds left it. */
 export interface ReviewProgress {
@@ -30,6 +43,8 @@ export interface ReviewProgress {
   retry: boolean;
   /** The only round so far was a passed placement, so the steps before `stage` were skipped and not passed. */
   placed: boolean;
+  /** What a pass in the next round does; null for an archived item. */
+  next_pass: PassEffect | null;
 }
 
 export function calendarDay(timeZone: string, now: Date) {
@@ -45,15 +60,27 @@ export function addDays(day: string, days: number) {
 }
 
 /**
+ * The one rule for a pass at the last stage. A fail that costs no stage leaves
+ * the item there, so the pass right after it only makes up for the fail. A
+ * fail that steps back already costs a stage, so the rule adds nothing to it.
+ */
+export function passEffect(item: Pick<ScheduleState, 'stage' | 'last_passed'>, config: Pick<ScheduleConfig, 'intervals' | 'stepBack' | 'archiveAfterFinal'>): PassEffect {
+  if (item.stage < config.intervals.length) return 'moves_up';
+  if (!config.archiveAfterFinal) return 'stays';
+  return config.stepBack === 0 && item.last_passed === false ? 'repeats' : 'archives';
+}
+
+/**
  * Schedules one ended attempt from the day it was completed. Passing moves up
- * one stage, and passing at the top stage archives the item. Failing drops
- * `stepBack` stages and retries after `retryDays`. Early attempts count.
+ * one stage; `passEffect` decides what it does at the top one. Failing drops
+ * `stepBack` stages and retries after `retryDays`, or after the wait of the
+ * stage it is then at if that is shorter. Early attempts count.
  *
  * A placement is an item's first attempt recorded for a module that places
  * familiar items: passing it moves straight to `placementStage`, and failing
  * it is an ordinary fail.
  */
-export function nextSchedule(item: Pick<ReviewSummary, 'stage' | 'last_review' | 'review_count'>, passed: boolean, day: string, config: ScheduleConfig,
+export function nextSchedule(item: ScheduleState, passed: boolean, day: string, config: ScheduleConfig,
   placementStage?: number): ScheduleChange {
   dateSchema.parse(day);
   const top = config.intervals.length;
@@ -65,9 +92,11 @@ export function nextSchedule(item: Pick<ReviewSummary, 'stage' | 'last_review' |
   }
   const active = { last_review: day, review_count: item.review_count + 1, status: 'active' as const };
   if (!passed) {
-    return { ...active, stage: Math.max(0, item.stage - config.stepBack), next_review: addDays(day, config.retryDays) };
+    const stage = Math.max(0, item.stage - config.stepBack);
+    // Stage 0 has no wait of its own, so it takes the first one.
+    return { ...active, stage, next_review: addDays(day, Math.min(config.retryDays, config.intervals[Math.max(stage, 1) - 1]!)) };
   }
-  if (item.stage === top && config.archiveAfterFinal) {
+  if (passEffect(item, config) === 'archives') {
     return { ...active, stage: top, next_review: null, status: 'archived' as const, archived_on: day };
   }
   const stage = placementStage ?? Math.min(item.stage + 1, top);
@@ -76,9 +105,10 @@ export function nextSchedule(item: Pick<ReviewSummary, 'stage' | 'last_review' |
 
 /** The item's place on the live steps; null without a saved round, or when the steps no longer hold its stage. */
 export function reviewProgress(item: Pick<ReviewSummary, 'stage' | 'status' | 'review_count'>, history: readonly { passed: boolean; placement: boolean }[],
-  config: Pick<ScheduleConfig, 'intervals'>): ReviewProgress | null {
+  config: Pick<ScheduleConfig, 'intervals' | 'stepBack' | 'archiveAfterFinal'>): ReviewProgress | null {
   const latest = history.at(-1);
   if (!latest || history.length !== item.review_count || item.stage > config.intervals.length) return null;
   const archived = item.status === 'archived';
-  return { steps: [...config.intervals], stage: item.stage, archived, retry: !archived && !latest.passed, placed: history.length === 1 && latest.placement && latest.passed };
+  return { steps: [...config.intervals], stage: item.stage, archived, retry: !archived && !latest.passed, placed: history.length === 1 && latest.placement && latest.passed,
+    next_pass: archived ? null : passEffect({ stage: item.stage, last_passed: latest.passed }, config) };
 }
