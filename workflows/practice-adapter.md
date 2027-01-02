@@ -37,10 +37,11 @@ named action, not an unrelated save.
 
 A primer question, asked after the point has been taught and demonstrated, is an exception
 to the native choice rule and to the bans on action links and widgets: the question and
-its labelled choices always stay in the visual, beside the drawing. When the client lets
-the visual send a message to the chat, its choices send the answer; do not open the native
-tool as well. Otherwise collect only the letter, right after the visual, with the native
-choice tool when there is one, or as a short text reply.
+its labelled choices always stay at the top of the visual, below its heading line and
+above the definitions and the drawing. When the client lets the visual send a message to
+the chat, its choices send the answer; do not open the native tool as well. Otherwise
+collect only the letter, right after the visual, with the native choice tool when there is
+one, or as a short text reply.
 
 Use neutral prompts until the independent attempt ends, also in the questions after the
 submission. In a primer this starts at the drawing check; before it, explain and
