@@ -47,7 +47,7 @@ Then move the PR through its review states from the same worktree:
 - `ready` requests `yepengfan`, and takes the PR out of draft if needed. It refuses while a check on the head commit is missing, running or failed, was skipped on a draft, or a review thread is unresolved. The [publisher guide](https://github.com/yepengfan/dotfiles/blob/main/docs/fork-maintenance.md#draft-until-ready) lists the exact conditions. It cannot tell whether someone has read the diff.
 - `draft` returns the PR to draft and withdraws the request.
 
-The Claude review covers a PR once when it leaves draft. Commits pushed to a draft after that review are not reviewed again.
+When a PR leaves draft again, the Claude review covers the commits since the last one it reviewed. If the head commit was already reviewed, the check passes without a new comment. So after pushing fixes, run `review` again before `ready`.
 
 PR comments, including an explicit `@codex review` request, are separate GitHub writes. Use `publish-pr comment` or the App session below for them.
 
