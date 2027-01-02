@@ -137,7 +137,7 @@ describe('a round scored by fixed checks', () => {
     const observations = /#### Feedback\n\n([\s\S]*)\n$/u.exec(card.item().body)![1]!, said = { ...input, attempt: { ...input.attempt!, observations } as typeof input.attempt };
     await chat.finish(said); expect(await review.record(said)).toMatchObject({ passed });
     expect(chat.item()).toEqual(card.item()); expect(review.item().body).toBe(card.item().body);
-    expect(parseHistory(card.item().body)).toMatchObject([{ passed }]);
+    expect(parseHistory(card.item().body, 0)).toMatchObject([{ passed }]);
   });
 
   it('records results and counts only, never a check or its evidence', async () => {

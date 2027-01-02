@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import { type BlockChecks, checksKey, type ChecksFailure } from './block-checks.js';
 import { PracticeError } from './errors.js';
-import type { ScoredAttempt, SubmittedAttempt } from './practice-module.js';
+import type { JudgingRules, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import type { RoundLock } from './round-locks.js';
 import type { BlockPointResult, SubmittedPoint } from './sd-blocks.js';
-import type { PassCriterion } from './srs/criteria.js';
 
 /**
  * Works out a round from fixed yes/no checks. The coach only judges each
@@ -12,7 +11,8 @@ import type { PassCriterion } from './srs/criteria.js';
  * from them here and nowhere else. Pure: no storage and no clock.
  */
 
-const CRITERION = 'points_answered';
+/** The criterion that judges the examined points together. */
+export const POINTS_ANSWERED = 'points_answered';
 
 /** One judged check. "Ask" is a step in the chat, so it is no answer here. */
 export const checkAnswerSchema = z.strictObject({
@@ -66,18 +66,23 @@ export function checkedRoundMet(points: readonly BlockPointResult[]) {
   return mastered === points.length || (mastered > 0 && mastered === points.length - 1 && points.some(point => point.result === 'partial'));
 }
 
-function summary(points: readonly BlockPointResult[]) {
+/** Where single wrong answers come back as redos, a round fails only when nothing in it was known. Nor does a first lesson pass. */
+const lightRoundMet = (points: readonly BlockPointResult[], primer: boolean) => !primer && points.some(point => point.result !== 'weak');
+
+function summary(points: readonly BlockPointResult[], allowed = checkedRoundMet(points)) {
   const count = (result: string) => points.filter(point => point.result === result).length, mastered = count('mastered'), partial = count('partial'), weak = count('weak');
   if (mastered === points.length) return points.length === 1 ? 'The point is mastered' : `All ${points.length} points mastered`;
-  return [`${mastered} of ${points.length} points mastered`, partial && `${partial} partial${checkedRoundMet(points) ? ' (one is allowed)' : ''}`, weak && `${weak} weak`].filter(Boolean).join(', ');
+  return [`${mastered} of ${points.length} points mastered`, partial && `${partial} partial${allowed ? ' (one is allowed)' : ''}`, weak && `${weak} weak`].filter(Boolean).join(', ');
 }
 
 /**
- * The attempt as it is judged and recorded. Without a locked check it is the
- * coach's own judgment, unchanged. Otherwise the judged points must be exactly
- * the locked ones, and every wrong entry is named at once.
+ * The attempt as it is judged and recorded. Without a locked check the points
+ * are the coach's own judgment. Otherwise the judged points must be exactly
+ * the locked ones, and every wrong entry is named at once. In a module with
+ * redos the server judges the points together in every round, and a point
+ * answered with help is at most partly right.
  */
-export async function scoreRound(lock: RoundLock | undefined, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>): Promise<ScoredAttempt> {
+export async function scoreRound(lock: RoundLock | undefined, attempt: SubmittedAttempt, rules: () => Promise<JudgingRules>): Promise<ScoredAttempt> {
   const submitted = attempt.points, fixed = new Map((lock?.points ?? []).map(point => [point.id, point.checks]));
   const scored = [...fixed.values()].some(checks => checks.length > 0), notice = lockNotice(lock);
   const problems = (submitted ?? []).flatMap(point => pointProblems(point, fixed.get(point.id) ?? []));
@@ -91,20 +96,22 @@ export async function scoreRound(lock: RoundLock | undefined, attempt: Submitted
   if (problems.length) {
     throw new PracticeError('block_judgment_invalid', undefined, `Nothing was saved. Correct this and call again: ${problems.join('; ')}.${scored ? ' practice_block_checks returns the checks of this attempt.' : ''}`);
   }
-  const results = submitted?.map(({ id, result, evidence, checks }): BlockPointResult => {
-    if (!checks) return { id, result: result!, evidence: evidence! };
-    const yes = checks.filter(check => check.result === 'yes').length;
-    return { id, result: pointResult(yes, checks.length), evidence: `${yes} of ${checks.length} fixed checks met` };
+  const { criteria: declared, redo } = submitted ? await rules() : { criteria: [], redo: false };
+  const results = submitted?.map(({ id, result, evidence, checks, helped }): BlockPointResult => {
+    const yes = checks?.filter(check => check.result === 'yes').length ?? 0, capped = redo && helped === true;
+    const own = checks ? { result: pointResult(yes, checks.length), evidence: `${yes} of ${checks.length} fixed checks met${capped ? ', with help' : ''}` } : { result: result!, evidence: evidence! };
+    return { id, ...own, ...(capped && own.result === 'mastered' ? { result: 'partial' as const } : {}) };
   });
-  if (!scored || !results) return { criteria: attempt.criteria, points: results, ...(notice ? { scoring: { targets: [], criteria: {}, notice } } : {}) };
-  const targets = results.map((point, index) => {
+  if (!results || !(scored || redo)) return { criteria: attempt.criteria, points: results, ...(notice ? { scoring: { targets: [], criteria: {}, notice } } : {}) };
+  const targets = !scored ? [] : results.map((point, index) => {
     const judged = submitted![index]!.checks;
     return { id: point.id, result: point.result, ...(judged ? { checks: fixed.get(point.id)!.map(({ id, text }) => {
       const answer = judged.find(check => check.id === id)!;
       return { id, text, met: answer.result === 'yes', evidence: answer.evidence.trim() };
     }) } : {}) };
   });
-  const judges = (await declared()).some(criterion => criterion.id === CRITERION), text = summary(results);
-  return { points: results, scoring: { targets, criteria: judges ? { [CRITERION]: text } : {}, ...(notice ? { notice } : {}) },
-    criteria: judges ? [...attempt.criteria.filter(criterion => criterion.id !== CRITERION), { id: CRITERION, met: checkedRoundMet(results), evidence: `${text}.` }] : attempt.criteria };
+  const judges = declared.some(criterion => criterion.id === POINTS_ANSWERED), primer = attempt.primer === true;
+  const text = redo ? (primer ? 'Taught in this session. ' : '') + summary(results, false) : summary(results), met = redo ? lightRoundMet(results, primer) : checkedRoundMet(results);
+  return { points: results, scoring: { targets, criteria: judges ? { [POINTS_ANSWERED]: text } : {}, ...(notice ? { notice } : {}) },
+    criteria: judges ? [...attempt.criteria.filter(criterion => criterion.id !== POINTS_ANSWERED), { id: POINTS_ANSWERED, met, evidence: `${text}.` }] : attempt.criteria };
 }

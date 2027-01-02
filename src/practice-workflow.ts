@@ -25,6 +25,7 @@ const consumerSchema = z.strictObject({ enabled: z.boolean(), module: slugSchema
   placement_interval: z.unknown().optional() });
 /** A module's own pass criteria: shared criteria by id, or its own with a rule. */
 const passCriteriaSchema = z.array(z.union([criterionIdSchema, criterionSchema])).min(1).max(20);
+const recordedOnlySchema = z.array(criterionIdSchema).max(20);
 type ModuleConfig = z.infer<typeof moduleSchema>;
 /** `placement_interval` is set for a module that places familiar items; `placement_stage` is the stage that waits it. */
 type DomainPolicy = { time_limit: number; pass_criteria: PassCriterion[]; placement_interval?: number; placement_stage?: number;
@@ -46,13 +47,18 @@ export function reviewConfig(metadata: Record<string, unknown>) {
 export const scheduleRule = ({ intervals, on_fail, archive_after_final }: ModuleConfig['schedule']): ScheduleConfig =>
   ({ intervals, stepBack: on_fail.step_back, retryDays: on_fail.retry_days, archiveAfterFinal: archive_after_final });
 
-/** Resolves shared references; an unknown reference or a repeated id is invalid. */
-export function passCriteria(declared: unknown, shared: readonly PassCriterion[]): PassCriterion[] {
+/**
+ * Resolves shared references; an unknown reference or a repeated id is invalid. `recordedOnly` names the criteria
+ * that never fail an attempt: each must be declared, and at least one other must be left to decide.
+ */
+export function passCriteria(declared: unknown, shared: readonly PassCriterion[], recordedOnly: unknown = []): PassCriterion[] {
   const parsed = passCriteriaSchema.safeParse(declared);
   if (!parsed.success) throw new PracticeError('invalid_pass_criteria');
   const criteria = parsed.data.map(item => typeof item === 'string' ? shared.find(criterion => criterion.id === item) : item);
   if (criteria.some(item => item === undefined) || !uniqueIds(criteria as PassCriterion[])) throw new PracticeError('invalid_pass_criteria');
-  return criteria as PassCriterion[];
+  const recorded = recordedOnlySchema.safeParse(recordedOnly), ids = (criteria as PassCriterion[]).map(item => item.id);
+  if (!recorded.success || recorded.data.some(id => !ids.includes(id)) || ids.every(id => recorded.data.includes(id))) throw new PracticeError('invalid_pass_criteria');
+  return (criteria as PassCriterion[]).map(item => recorded.data.includes(item.id) ? { ...item, recorded_only: true as const } : item);
 }
 
 const documents: Record<string, { text: string; sha256: string }> = bundle.documents;
@@ -104,7 +110,9 @@ export class PracticeWorkflow {
     if (!metadata.enabled) throw new PracticeError('domain_module_disabled');
     const limit = z.number().positive().max(240).safeParse(consumer.data.time_limit);
     if (!limit.success) throw new PracticeError('invalid_review_time_limit');
-    const criteria = passCriteria(metadata.pass_criteria, config.shared_criteria);
+    const redo = config.redo?.domains.includes(domain) ? { after_days: config.redo.after_days, minutes: config.redo.minutes } : undefined;
+    // The lighter judging comes with the redos, so removing that one setting brings back both.
+    const criteria = passCriteria(metadata.pass_criteria, config.shared_criteria, redo && metadata.recorded_only);
     const placement = consumer.data.placement_interval;
     const placementStage = placement === undefined ? undefined : config.schedule.intervals.indexOf(placement as number) + 1;
     if (placementStage === 0) throw new PracticeError('invalid_placement_interval');
@@ -113,7 +121,7 @@ export class PracticeWorkflow {
     if (consumer.data.flow !== definition.flow) throw new PracticeError('workflow_mapping_changed_refresh_required');
     return { time_limit: limit.data, pass_criteria: criteria,
       ...(placementStage ? { placement_interval: placement as number, placement_stage: placementStage } : {}),
-      ...(config.redo?.domains.includes(domain) ? { redo: { after_days: config.redo.after_days, minutes: config.redo.minutes } } : {}) };
+      ...(redo ? { redo } : {}) };
   }
   private async domainAvailability(config: ModuleConfig, domain: PracticeDomain): Promise<DomainAvailability> {
     const definition = { domain, label: practiceDomains[domain].label };

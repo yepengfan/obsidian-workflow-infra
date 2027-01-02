@@ -22,7 +22,7 @@ export const closeoutNoteSchema = (characters: number) => z.strictObject({ path,
 
 export const closeoutPreviewSchema = (characters: number) => z.strictObject({
   topic: addReviewSchema,
-  attempt: recordReviewSchema.omit({ id: true, revision: true, observations: true }).optional(),
+  attempt: recordReviewSchema.omit({ id: true, revision: true, observations: true, primer: true }).optional(),
   ungraded: z.strictObject({ attempt_id: attemptIdSchema }).optional(),
   progress_path: path.optional(),
   canvas: z.strictObject({ path, snapshot: revisionSchema, revision: revisionSchema.nullable() }).optional(),

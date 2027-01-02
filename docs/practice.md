@@ -284,7 +284,8 @@ Every ended attempt is judged, including a first attempt at a new problem. The
 agent submits `criteria`: every criterion in the module's `pass_criteria`, once
 each, with `met` and its `evidence`. The core rejects a missing, extra or
 repeated criterion with `criteria_mismatch` before any write, and computes the
-result itself: an attempt passes only when every criterion is met. The item
+result itself: an attempt passes only when every criterion is met, apart from those a
+module with [redos](#mistake-notes-and-redos) only records. The item
 stores `last_result` and `unmet_criteria`; the history entry lists each
 criterion with its evidence. Retrying a registered attempt ID does not advance
 again, including after archive.
@@ -349,8 +350,8 @@ redo: {after_days: 3, minutes: 5, domains: [sd-blocks]}
 - The latest result of a point decides its state: right closes it, and a missed one is open.
   Only results with a heading in `Mistakes` open a point, so older records open none.
 - `open_points` in the item's properties is a copy of that state for the queue and the
-  dashboards, `[{id, state, due}]`, where only a wrong point with a redo has `due`. It is saved
-  in the same conditional write as the record, and absent when nothing is open. A point that
+  dashboards, `[{id, state, date, due}]`. `date` is the day of the record that left the point
+  open, and only a wrong point with a redo has `due`. It is saved in the same conditional write as the record, and absent when nothing is open. A point that
   left `Blocks.md` is not listed. The history decides, and the copy is used only when the
   history cannot be read back. A round saved after the setting was removed still closes the
   points it answers right.
@@ -360,7 +361,30 @@ redo: {after_days: 3, minutes: 5, domains: [sd-blocks]}
   would read as a redo heading is saved with a backslash before it, which Markdown does not show.
   Only as many redos are read as `redo_ids` names, counted from the newest.
 
-Judging, the order of the points and the schedule do not use these states yet.
+A domain with redos is also judged more lightly, since one wrong answer comes back by itself:
+
+- **Points.** The server works out `points_answered` in every SD Blocks round, with or without
+  fixed checks: met unless every examined point is wrong. A value the client sends is ignored.
+- **Recorded criteria.** `recorded_only` in the module's own `module.md` lists declared
+  criteria that never fail an attempt, such as `[no_substantive_help, within_time_limit]`. They
+  are judged like the others. One that is not met is written as `Recorded` instead of `Not met`
+  and is not in `unmet_criteria`. At least one criterion must be left to decide
+  (`invalid_pass_criteria`). The list has no effect while the domain has no redos.
+- **Help.** A point with `helped: true` is at most `partial`. Its evidence says so when fixed
+  checks decide it.
+- **Primer.** An attempt with `primer: true` never passes: `points_answered` is not met. The
+  closeout card takes this from its own `primer`.
+- **Placement.** A passed placement with a wrong point starts at stage 1.
+- **Last stage.** A pass does not archive the item while a point is wrong, also one this round
+  did not ask. The item waits the top interval once more. A partly right point does not hold it,
+  and neither does a point that left `Blocks.md`.
+- **Order.** `practice_review` puts the points that are wrong first, then the partly right ones,
+  then the order under [SD Blocks](#sd-blocks).
+
+A redo in the history is the latest result of its point, with or without the setting, but it does
+not count as a round: `examined` and the number of times mastered stay as they are.
+`bin/migrate-review-schedule.ts` replays all of this. It cannot know which points existed at the
+time, so a round that archived its item is taken to have left none of them wrong.
 
 ## Closing an attempt
 

@@ -1033,7 +1033,7 @@ it.each(['practice_record_review', 'practice_finish_round'].flatMap(name => Obje
     }
     expect(await practice.reviews({ domain: 'system-design' })).toMatchObject({ overdue: [], today: [], upcoming: [], unstarted: [] });
     await expect(practice.review(designRequest.id)).rejects.toThrow('review_archived');
-    const history = parseHistory(parseFrontmatter(store.files.get(items + designRequest.id + '.md')!)!.body);
+    const history = parseHistory(parseFrontmatter(store.files.get(items + designRequest.id + '.md')!)!.body, 0);
     expect(history[0]!.text).not.toContain('#### My reflection');
     expect(history[1]!.text).toContain('#### My reflection\n\nMy actual reflection.');
     expect(history.map(entry => [entry.date, entry.passed, entry.unmet])).toEqual(reviewAttempts.attempts.map(step => [step.date, !step.unmet.length, step.unmet]));

@@ -215,18 +215,18 @@ describe('practice history', () => {
   it('reads back rendered entries with their unmet criteria', () => {
     const body = '# Title\n\n## Practice history\n' + entry(1, '2026-11-14', false) + entry(2, '2026-11-15', true);
     expect(body).toContain('- Not met `no_substantive_help`: Asked for the approach.');
-    expect(parseHistory(body).map(entry => ({ ...entry, text: undefined }))).toEqual([
+    expect(parseHistory(body, 0).map(entry => ({ ...entry, text: undefined }))).toEqual([
       { date: '2026-11-14', round: 1, passed: false, result: 'Failed', unmet: ['no_substantive_help'], placement: false },
       { date: '2026-11-15', round: 2, passed: true, result: 'Passed', unmet: [], placement: false },
     ]);
-    expect(parseHistory(body).map(row => row.text.trim())).toEqual([entry(1, '2026-11-14', false).trim(), entry(2, '2026-11-15', true).trim()]);
+    expect(parseHistory(body, 0).map(row => row.text.trim())).toEqual([entry(1, '2026-11-14', false).trim(), entry(2, '2026-11-15', true).trim()]);
   });
 
   it('reads legacy outcomes, in English and Chinese, as passed or failed', () => {
     const body = '## Practice history\n\n### 2026-11-01 · 第 1 轮\n\n**独立完成** · 下次 2026-11-02\n\n' +
       '### 2026-11-02 · Round 2\n\n**assisted** · Next review 2026-11-03\n\n### 2026-11-03 · Round 3\n\n**incomplete** · Next review 2026-11-04\n\n' +
       '### 2026-11-04 · Round 4\n\n**completed** · Next review 2026-11-05\n\n### 2026-11-05 · 第 5 轮\n\n**已完成** · 下次 2026-11-06\n';
-    expect(parseHistory(body).map(row => [row.round, row.result, row.passed, row.unmet])).toEqual([
+    expect(parseHistory(body, 0).map(row => [row.round, row.result, row.passed, row.unmet])).toEqual([
       [1, '独立完成', true, null], [2, 'assisted', false, null], [3, 'incomplete', false, null], [4, 'completed', false, null], [5, '已完成', false, null]]);
   });
 
@@ -236,7 +236,7 @@ describe('practice history', () => {
       criteria: [{ id: 'no_substantive_help', met: true, evidence: 'None.' }, { id: 'tests_pass', met: true, evidence: 'Accepted.' }] });
     const failed = renderEntry({ date: '2026-11-15', round: 2, passed: false, nextReview: '2026-11-16', reflection: tricky,
       criteria: [{ id: 'no_substantive_help', met: false, evidence: 'Hint.' }, { id: 'tests_pass', met: true, evidence: 'Accepted.' }] });
-    expect(parseHistory('## Practice history\n' + passed + failed).map(entry => ({ ...entry, text: undefined }))).toEqual([
+    expect(parseHistory('## Practice history\n' + passed + failed, 0).map(entry => ({ ...entry, text: undefined }))).toEqual([
       { date: '2026-11-14', round: 1, passed: true, result: 'Passed', unmet: [], placement: false },
       { date: '2026-11-15', round: 2, passed: false, result: 'Failed', unmet: ['no_substantive_help'], placement: false },
     ]);
@@ -246,11 +246,11 @@ describe('practice history', () => {
     const placed = renderEntry({ date: '2026-11-14', round: 1, passed: true, nextReview: '2026-11-28', placement: true, reflection: 'Mine.',
       criteria: [{ id: 'no_substantive_help', met: true, evidence: 'None.' }], details: '#### Points\n\n- mastered `occ`: Drew it.\n' });
     expect(placed).toContain('**Passed** · Placement · Next review 2026-11-28\n\n#### Pass criteria\n\n- Met `no_substantive_help`: None.\n\n#### Points\n\n- mastered `occ`: Drew it.\n\n#### My reflection');
-    const [entry] = parseHistory(placed);
+    const [entry] = parseHistory(placed, 0);
     expect(entry).toMatchObject({ round: 1, passed: true, unmet: [], placement: true });
     expect(() => renderEntry({ date: '2026-11-14', round: 1, passed: true, nextReview: null, reflection: 'r', criteria: [], details: 'no heading' }))
       .toThrow('invalid_history_details');
-    expect(() => parseHistory(entry!.text + placed.replace('Round 1', 'Round 2'))).toThrow('invalid_practice_history');
+    expect(() => parseHistory(entry!.text + placed.replace('Round 1', 'Round 2'), 0)).toThrow('invalid_practice_history');
   });
 
   it.each([
@@ -261,6 +261,6 @@ describe('practice history', () => {
     { name: 'a pass with an unmet criterion', body: '### 2026-11-01 · Round 1\n\n**Passed** · x\n\n#### Pass criteria\n\n- Not met `tests_pass`: no\n' },
     { name: 'a judged entry without its criteria block', body: '### 2026-11-01 · Round 1\n\n**Failed** · x\n\n- Not met `tests_pass`: no\n' },
   ])('rejects $name', ({ body }) => {
-    expect(() => parseHistory(body)).toThrow('invalid_practice_history');
+    expect(() => parseHistory(body, 0)).toThrow('invalid_practice_history');
   });
 });

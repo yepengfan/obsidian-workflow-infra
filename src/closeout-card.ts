@@ -37,8 +37,8 @@ export interface CloseoutCard {
   buttons: { save: string | null; not_accepted: boolean; show_solution: boolean; reflection: boolean; changes: boolean; dispute: boolean; finish: boolean };
 }
 
-/** The round as checked against its item: `outcome` only when it can be recorded now, `repeats` when that pass repeats the last step, `scored` only when it is graded, `reflection` only when its record has it or will have it. */
-export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; repeats?: boolean; scored?: ScoredAttempt; reflection?: string }
+/** The round as checked against its item: `outcome` only when it can be recorded now, `repeats` when that pass repeats the last step, `held` when a point that is still wrong is the reason, `scored` only when it is graded, `reflection` only when its record has it or will have it. */
+export interface CheckedRound { passed: boolean; existing: boolean; recorded: boolean; archived: boolean; next_review: string | null; outcome?: RoundOutcome; repeats?: boolean; held?: boolean; scored?: ScoredAttempt; reflection?: string }
 
 const refuse = (code: string, guidance: string) => new PracticeError(code, undefined, guidance);
 
@@ -169,6 +169,7 @@ export function markChanges(card: CloseoutCard, prior: CloseoutCard | undefined,
 }
 
 const REPEATS = 'The round before this one failed, so this pass repeats the last step. The next pass archives the item.';
+const HELD = 'A point is still wrong, so this pass repeats the last step. A pass that leaves no point wrong archives the item.';
 
 export function buildCard(input: CloseoutInput, round: CheckedRound, files: CloseoutFile[]): CloseoutCard {
   const { topic, attempt, message, primer, continues, canvas_unavailable } = input, results = resultRows(message.results, round.scored);
@@ -177,7 +178,7 @@ export function buildCard(input: CloseoutInput, round: CheckedRound, files: Clos
   const schedule: CloseoutCard['schedule'] = !attempt ? { state: 'unchanged', next_review: round.next_review }
     : round.archived ? { state: 'archived', next_review: null }
       : round.recorded ? { state: round.next_review === null ? 'archives' : 'next', next_review: round.next_review }
-        : { state: round.outcome!.next_review === null ? 'archives' : 'next', next_review: round.outcome!.next_review, ...(round.repeats ? { note: REPEATS } : {}) };
+        : { state: round.outcome!.next_review === null ? 'archives' : 'next', next_review: round.outcome!.next_review, ...(round.repeats ? { note: round.held ? HELD : REPEATS } : {}) };
   const solution = message.best_solution, show = pending ? 'after_save' : solution?.shown ? 'now' : 'on_request';
   const suffix = continues ? ' & continue' : '';
   const save = !files.length ? null : !attempt ? 'Save canvas' : pending ? `Accepted - save${suffix}`

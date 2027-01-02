@@ -8,7 +8,7 @@ type Round = Record<string, ExaminedResult>;
 /** One history entry per round, a day apart. */
 const history = (rounds: Round[]) => parseHistory(rounds.map((round, index) => renderEntry({ date: `2026-11-${10 + index}`, round: index + 1, passed: true,
   nextReview: '2026-12-01', criteria: [{ id: 'all_steps_done', met: true, evidence: 'e' }],
-  details: renderExamined(heading, Object.entries(round).map(([id, result]) => ({ id, result, evidence: 'e' }))) })).join('\n'));
+  details: renderExamined(heading, Object.entries(round).map(([id, result]) => ({ id, result, evidence: 'e' }))) })).join('\n'), 0);
 
 describe('the rotation of examined targets', () => {
   const cases: { name: string; rounds: Round[]; order: string }[] = [
