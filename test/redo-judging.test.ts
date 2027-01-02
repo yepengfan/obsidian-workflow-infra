@@ -202,7 +202,7 @@ describe('a replay', () => {
       let text = '', day = today;
       const notes = { read: async () => ({ text, revision: 'r' }), put: async (_path: string, next: string) => { text = next; return 'r'; } };
       const reviews = new ReviewItems<PracticeDomain>({ notes, index: { activeReviews: async () => [] }, signal: new AbortController().signal, today: () => day,
-        registered: (domain): domain is PracticeDomain => domain === 'sd-blocks', policy: async () => ({ schedule: rule(KEEP_STAGE), criteria: judged, redo: { afterDays: 3, targets: async () => [a, b] } }) });
+        registered: (domain): domain is PracticeDomain => domain === 'sd-blocks', policy: async () => ({ schedule: rule(KEEP_STAGE), criteria: judged, redo: { afterDays: 3, minutes: 5, targets: async () => [a, b] } }) });
       await reviews.add({ id: item, domain: 'sd-blocks', title: 'T', prompt: 'p' });
       for (const [number, kind] of [0, 0, 0, 0, 0, ...Array.from({ length: 4 }, (_, at) => Math.floor(code / 4 ** at) % 4)].entries()) {
         const points = results(...kinds[kind]!), saved = await reviews.record({ id: item, revision: 'r', attempt_id: `a-${number}`, completed_on: day,

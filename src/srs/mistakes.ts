@@ -84,6 +84,32 @@ export function openAfter(open: readonly OpenPoint[], record: PracticeRecord) {
 /** The open targets after every record of a history, oldest first. */
 export const openPoints = (records: readonly PracticeRecord[]) => records.reduce<OpenPoint[]>(openAfter, []);
 
+/** An item's open redos as one entry of the queue. */
+export interface QueuedRedo {
+  /** The earliest redo date. */
+  readonly due: string;
+  /** The item's normal round comes first and asks every open target first, so the redos have no entry of their own. */
+  readonly merged: boolean;
+  readonly points: number;
+  readonly minutes: number;
+}
+
+/** The earliest redo date of the open targets. Only a wrong one with a date is a redo. */
+export const firstRedo = (open: readonly OpenPoint[]) => open.flatMap(point => point.state === STATES.weak && point.due ? [point.due] : []).sort()[0];
+
+/**
+ * All open redos of an item, or null without any. They are merged into its normal round when that is due by
+ * `today`, or no later than one day after the first redo. Otherwise the entry counts those due by its date, or by
+ * `today` when that is later. The dashboards show the same rule.
+ */
+export function queuedRedo(open: readonly OpenPoint[], nextReview: string | null, today: string, minutes: number): QueuedRedo | null {
+  const due = firstRedo(open);
+  if (due === undefined) return null;
+  const merged = nextReview !== null && (nextReview <= today || nextReview <= addDays(due, 1)), until = due > today ? due : today;
+  const points = open.filter(point => point.state === STATES.weak && point.due && (merged || point.due <= until)).length;
+  return { due, merged, points, minutes: points * minutes };
+}
+
 /** Whether a target is still wrong, which keeps its item from being archived. A partly right one does not. */
 export const holdsItem = (open: readonly OpenPoint[]) => open.some(point => point.state === STATES.weak);
 

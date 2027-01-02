@@ -24,3 +24,4 @@ config/mcp-runtime.json
 config/cognito.json
 config/import-resources.json
 config/.production-*/
+.vitest/

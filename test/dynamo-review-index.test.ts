@@ -66,7 +66,12 @@ describe('DynamoReviewIndex', () => {
       [{ input: { ExclusiveStartKey: cursor } }, {}],
     ]);
   });
-  it.each([['without a source revision', { source_etag: { NULL: true } }], ['with an invalid summary', { status: { S: 'paused' } }]])('rejects a row %s', async (_name, extra) => {
+  it('returns the first redo date of a row that has one', async () => {
+    const { index } = fixture([{ Items: [row('a', { redo_due: { S: '2026-11-17' } }), row('b')] }]);
+    const [a, b] = await index.activeReviews('algorithm', AbortSignal.timeout(1000));
+    expect(a).toMatchObject({ id: 'a', redo_due: '2026-11-17' }); expect(b).not.toHaveProperty('redo_due');
+  });
+  it.each([['with an invalid redo date', { redo_due: { S: 'soon' } }], ['without a source revision', { source_etag: { NULL: true } }], ['with an invalid summary', { status: { S: 'paused' } }]])('rejects a row %s', async (_name, extra) => {
     const { index } = fixture([{ Items: [row('a', extra)] }]);
     await expect(index.activeReviews('algorithm', AbortSignal.timeout(1000))).rejects.toThrow();
   });
