@@ -39,17 +39,21 @@ export interface RedoEntry {
   readonly text: string;
 }
 
+/** Everything a practice history records, in order. */
+export type PracticeRecord = HistoryEntry | RedoEntry;
+
 const PLACEMENT = 'Placement · ';
 
 /**
  * Renders one recorded attempt. `parseHistory` reads it back. `details` is a
  * module's own section, a level-4 heading and its lines, placed after the
- * criteria and before any learner text.
+ * criteria and before any learner text. An unmet criterion that is only
+ * recorded is written as `Recorded`, since `Not met` belongs to a fail.
  */
-export function renderEntry(input: { date: string; round: number; passed: boolean; nextReview: string | null; criteria: readonly CriterionResult[];
+export function renderEntry(input: { date: string; round: number; passed: boolean; nextReview: string | null; criteria: readonly (CriterionResult & { recorded_only?: boolean })[];
   reflection?: string; submission?: string; observations?: string; placement?: boolean; details?: string }) {
   let entry = `\n\n### ${input.date} · Round ${input.round}\n\n**${input.passed ? 'Passed' : 'Failed'}** · ${input.placement ? PLACEMENT : ''}${input.nextReview === null ? 'Archived' : `Next review ${input.nextReview}`}\n\n`;
-  entry += '#### Pass criteria\n\n' + input.criteria.map(item => `- ${item.met ? 'Met' : 'Not met'} \`${item.id}\`: ${oneLine(item.evidence)}`).join('\n') + '\n';
+  entry += '#### Pass criteria\n\n' + input.criteria.map(item => `- ${item.met ? 'Met' : item.recorded_only ? 'Recorded' : 'Not met'} \`${item.id}\`: ${oneLine(item.evidence)}`).join('\n') + '\n';
   if (input.details) {
     if (!/^#### [^\n]+\n/u.test(input.details)) throw new PracticeError('invalid_history_details');
     entry += `\n${input.details.trimEnd()}\n`;
@@ -84,7 +88,7 @@ export const escapeRedos = (text: string) => text.replace(/^###(?= \d{4}-\d{2}-\
 export function latestPassed(metadata: Readonly<Record<string, unknown>>, body: string): boolean | null {
   if (metadata.review_count === 0) return null;
   try {
-    const history = parseHistory(body);
+    const history = parseHistory(body, Array.isArray(metadata.redo_ids) ? metadata.redo_ids.length : 0);
     if (history.length === metadata.review_count) return history.at(-1)!.passed;
   } catch (error) {
     if (!(error instanceof PracticeError)) throw error;
@@ -101,8 +105,11 @@ export function holdsReflection({ text }: HistoryEntry, reflection: string) {
     rest.startsWith(`${saved}\n`) && /^(?:\s*$|\n#### (?:Submission|Feedback)\n)/u.test(rest.slice(saved.length + 1)));
 }
 
+/** Whether the round archived its item when it was recorded. */
+export const archivedItem = ({ text }: HistoryEntry) => text.match(ARCHIVED)?.index === 0;
+
 /** What the server wrote of a record: everything before the first learner text. A legacy entry holds only learner text. */
-export function ownText(record: HistoryEntry | RedoEntry) {
+export function ownText(record: PracticeRecord) {
   if ('unmet' in record && record.unmet === null) return '';
   const learnerText = record.text.search(/^#### (?:My reflection|Submission|Feedback)$/mu);
   return learnerText < 0 ? record.text : record.text.slice(0, learnerText);
@@ -110,6 +117,7 @@ export function ownText(record: HistoryEntry | RedoEntry) {
 
 const HEADING = /^### (\d{4}-\d{2}-\d{2}) · (?:Round (\d+)|第 (\d+) 轮)[ \t]*\n\s*\*\*([^*\n]+)\*\* · /gmu;
 const REDO = /^### (\d{4}-\d{2}-\d{2}) · Redo ([a-z0-9-]+)[ \t]*\n\s*\*\*(?:Right|Partly right|Wrong)\*\* · (\d+) min · /gmu;
+const ARCHIVED = /^[^\n]*\n\s*\*\*[^*\n]+\*\* · (?:Placement · )?Archived$/mu;
 const CRITERION = /^- (Met|Not met) `([a-z0-9_]+)`: /gmu;
 const CRITERIA_BLOCK = '\n#### Pass criteria\n';
 
@@ -133,7 +141,7 @@ function criteriaBlock(section: string) {
  * that looks like a redo is escaped once an item can have any, so an
  * unescaped one is older than the first real redo.
  */
-export function parseRecords(body: string, redos: number): (HistoryEntry | RedoEntry)[] {
+export function parseRecords(body: string, redos: number): PracticeRecord[] {
   const rounds = [...body.matchAll(HEADING)].map((match, index) => ({ match, round: index + 1 }));
   const redone = redos ? [...body.matchAll(REDO)].slice(-redos).map(match => ({ match, round: null })) : [];
   const entries = [...rounds, ...redone].sort((a, b) => a.match.index - b.match.index);
@@ -155,5 +163,5 @@ export function parseRecords(body: string, redos: number): (HistoryEntry | RedoE
   });
 }
 
-/** The rounds alone; see `parseRecords`. Without `redos`, a redo counts as text of the round before it. */
-export const parseHistory = (body: string, redos = 0): HistoryEntry[] => parseRecords(body, redos).filter(record => 'round' in record);
+/** The rounds alone; see `parseRecords`. */
+export const parseHistory = (body: string, redos: number): HistoryEntry[] => parseRecords(body, redos).filter(record => 'round' in record);

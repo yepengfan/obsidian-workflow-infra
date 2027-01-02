@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { slugSchema } from '../practice-schema.js';
-import { ownText, type HistoryEntry, type RedoEntry } from './history.js';
+import { ownText, type PracticeRecord } from './history.js';
 import { type ExaminedResult, oneLine, readResults } from './results.js';
 import { addDays } from './schedule.js';
 
@@ -17,8 +17,8 @@ export const mistakeNoteSchema = z.strictObject({ id: slugSchema, answered: line
 export type MistakeNote = z.infer<typeof mistakeNoteSchema>;
 
 const STATES = { weak: 'wrong', partial: 'partly right' } as const;
-const openPointSchema = z.object({ id: slugSchema, state: z.enum([STATES.weak, STATES.partial]), due: z.iso.date().optional() });
-/** A missed target that no later result has corrected. `due` is its redo date; without one it is asked first in the next round. */
+const openPointSchema = z.object({ id: slugSchema, state: z.enum([STATES.weak, STATES.partial]), date: z.iso.date(), due: z.iso.date().optional() });
+/** A missed target that no later result has corrected. `date` is the day of the record that left it open. `due` is its redo date; without one it is asked first in the next round. */
 export type OpenPoint = z.infer<typeof openPointSchema>;
 /** The copy in an item's properties. One that cannot be read counts as absent, since the history decides. */
 export const openPointsSchema = z.array(openPointSchema).default([]).catch([]);
@@ -28,8 +28,6 @@ interface Answer { readonly id: string; readonly result: ExaminedResult }
 /** What a round examined, for a module whose missed targets come back as redos. */
 export interface ExaminedTargets {
   readonly answers: readonly Answer[];
-  /** Every target that exists now. An open one that was renamed or removed is no longer listed. */
-  readonly targets: readonly string[];
   readonly notes: readonly MistakeNote[];
 }
 
@@ -39,15 +37,15 @@ export function matchesMissed(answers: readonly Answer[], notes: readonly Mistak
   return new Set(ids).size === ids.length && ids.every(id => missed.has(id));
 }
 
-const missed = (answers: readonly Answer[], due?: string): OpenPoint[] => answers.flatMap(({ id, result }) =>
-  result === 'mastered' ? [] : [{ id, state: STATES[result], ...(result === 'weak' && due ? { due } : {}) }]);
+const missed = (answers: readonly Answer[], date: string, due?: string): OpenPoint[] => answers.flatMap(({ id, result }) =>
+  result === 'mastered' ? [] : [{ id, state: STATES[result], date, ...(result === 'weak' && due ? { due } : {}) }]);
 
 /** The targets a round on `day` missed. A wrong one is redone after `afterDays`, unless every target was wrong: then the whole round comes first. */
 export const missedInRound = (answers: readonly Answer[], day: string, afterDays: number) =>
-  missed(answers, answers.every(answer => answer.result === 'weak') ? undefined : addDays(day, afterDays));
+  missed(answers, day, answers.every(answer => answer.result === 'weak') ? undefined : addDays(day, afterDays));
 
 /** The targets a redo on `day` missed. Nothing else comes first, so a wrong one always gets a date. */
-export const missedInRedo = (answers: readonly Answer[], day: string, afterDays: number) => missed(answers, addDays(day, afterDays));
+export const missedInRedo = (answers: readonly Answer[], day: string, afterDays: number) => missed(answers, day, addDays(day, afterDays));
 
 /** The history section of the missed targets; `openPoints` reads its headings back. A target without a note has only its heading. */
 export function renderMistakes(points: readonly OpenPoint[], notes: readonly MistakeNote[]) {
@@ -59,8 +57,8 @@ export function renderMistakes(points: readonly OpenPoint[], notes: readonly Mis
 }
 
 const MISSED = /^##### `([a-z0-9-]+)` · (wrong|partly right) · (?:redo (\d{4}-\d{2}-\d{2})|first next time)[ \t]*$/gmu;
-const recordedMissed = (own: string) => [...own.matchAll(MISSED)].map((match): OpenPoint =>
-  ({ id: match[1]!, state: match[2] as OpenPoint['state'], ...(match[3] ? { due: match[3] } : {}) }));
+const recordedMissed = (own: string, date: string) => [...own.matchAll(MISSED)].map((match): OpenPoint =>
+  ({ id: match[1]!, state: match[2] as OpenPoint['state'], date, ...(match[3] ? { due: match[3] } : {}) }));
 
 /**
  * The open targets after one more record: a mastered answer closes its target,
@@ -77,8 +75,17 @@ export function nextOpenPoints(open: readonly OpenPoint[], answers: readonly Ans
   return [...next.values()];
 }
 
-/** The open targets after every record of a history, oldest first. */
-export const openPoints = (records: readonly (HistoryEntry | RedoEntry)[]) => records.reduce<OpenPoint[]>((open, record) => {
+/** The open targets after one more record of a history. */
+export function openAfter(open: readonly OpenPoint[], record: PracticeRecord) {
   const own = ownText(record);
-  return nextOpenPoints(open, readResults(own), recordedMissed(own));
-}, []);
+  return nextOpenPoints(open, readResults(own), recordedMissed(own, record.date));
+}
+
+/** The open targets after every record of a history, oldest first. */
+export const openPoints = (records: readonly PracticeRecord[]) => records.reduce<OpenPoint[]>(openAfter, []);
+
+/** Whether a target is still wrong, which keeps its item from being archived. A partly right one does not. */
+export const holdsItem = (open: readonly OpenPoint[]) => open.some(point => point.state === STATES.weak);
+
+/** The stage a passed placement moves to: with a wrong answer it is not familiar enough to skip steps. */
+export const stageOfPlacement = (answers: readonly Answer[], stage: number) => answers.some(answer => answer.result === 'weak') ? 1 : stage;

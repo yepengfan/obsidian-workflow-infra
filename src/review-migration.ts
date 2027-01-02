@@ -3,7 +3,9 @@ import { domainSchema, type PracticeDomain } from './practice-domains.js';
 import { parsePracticeNote } from './practice-note.js';
 import { reviewSummarySchema } from './practice-schema.js';
 import type { PassCriterion } from './srs/criteria.js';
-import { parseHistory, type HistoryEntry } from './srs/history.js';
+import { archivedItem, ownText, parseRecords, type HistoryEntry } from './srs/history.js';
+import { holdsItem, openAfter, type OpenPoint, stageOfPlacement } from './srs/mistakes.js';
+import { readResults } from './srs/results.js';
 import { serializeNote } from './srs/review-items.js';
 import { nextSchedule, type ScheduleConfig, type ScheduleState } from './srs/schedule.js';
 
@@ -26,6 +28,8 @@ export interface MigrationPolicy {
   readonly criteria: Readonly<Record<PracticeDomain, readonly PassCriterion[]>>;
   /** The stage a passed placement moves to, for modules that record placements. */
   readonly placementStages?: Readonly<Partial<Record<PracticeDomain, number>>>;
+  /** The modules whose single wrong answers come back as redos. */
+  readonly redos?: readonly PracticeDomain[];
 }
 
 export interface MigratedEntry {
@@ -62,14 +66,22 @@ export function migrateReview(id: string, text: string, policy: MigrationPolicy)
     const summary = reviewSummarySchema.parse(metadata);
     if (summary.id !== id) throw new PracticeError('review_id_mismatch');
     const domain = domainSchema.parse(summary.domain);
-    const history = parseHistory(body);
+    const records = parseRecords(body, Array.isArray(metadata.redo_ids) ? metadata.redo_ids.length : 0), history = records.filter(record => 'round' in record);
+    const redos = policy.redos?.includes(domain) ?? false;
     if (history.length !== summary.review_count) throw new PracticeError('history_count_mismatch');
     let state: ScheduleState = { stage: 0, review_count: 0, last_review: null, last_passed: null };
     let schedule: ReturnType<typeof nextSchedule> | undefined;
-    for (const entry of history) {
-      const placementStage = entry.placement ? policy.placementStages?.[domain] : undefined;
-      if (entry.placement && placementStage === undefined) throw new PracticeError('placement_not_supported');
-      schedule = nextSchedule(state, entry.passed, entry.date, policy.schedule, placementStage);
+    let open: OpenPoint[] = [];
+    for (const entry of records) {
+      open = openAfter(open, entry);
+      // A redo changes only which targets are open.
+      if (!('round' in entry)) continue;
+      const placedStage = entry.placement ? policy.placementStages?.[domain] : undefined;
+      if (entry.placement && placedStage === undefined) throw new PracticeError('placement_not_supported');
+      const placementStage = placedStage !== undefined && redos ? stageOfPlacement(readResults(ownText(entry)), placedStage) : placedStage;
+      // The replay cannot know which targets existed then. A round that archived its item left none of them wrong.
+      const held = redos && holdsItem(open) && !archivedItem(entry);
+      schedule = nextSchedule({ ...state, held }, entry.passed, entry.date, policy.schedule, placementStage);
       state = { ...schedule, last_passed: entry.passed };
       row.entries.push({ date: entry.date, round: entry.round, result: entry.result, passed: entry.passed,
         unmet: unmetCriteria(entry, domain, policy.criteria[domain]), stage: schedule.stage, next_review: schedule.next_review });

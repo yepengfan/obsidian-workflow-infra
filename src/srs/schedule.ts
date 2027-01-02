@@ -23,11 +23,13 @@ export type ScheduleChange = Pick<ReviewSummary, 'stage' | 'next_review' | 'last
 export type ScheduleState = Pick<ReviewSummary, 'stage' | 'last_review' | 'review_count'> & {
   /** Whether the latest recorded round passed; null without one, or when an old item does not tell. */
   last_passed: boolean | null;
+  /** A target is still wrong once this attempt counts, so a pass must not archive the item. */
+  held?: boolean;
 };
 
 /**
  * What a pass does to an item: it moves up one stage, `repeats` the last one
- * once because the round before failed there, `archives` the item, or `stays`
+ * because the round before failed there or a target is still wrong, `archives` the item, or `stays`
  * at the last stage on a schedule that archives nothing.
  */
 export type PassEffect = 'moves_up' | 'repeats' | 'archives' | 'stays';
@@ -43,7 +45,7 @@ export interface ReviewProgress {
   retry: boolean;
   /** The only round so far was a passed placement, so the steps before `stage` were skipped and not passed. */
   placed: boolean;
-  /** What a pass in the next round does; null for an archived item. */
+  /** What a pass in the next round does when it leaves no target wrong; null for an archived item. */
   next_pass: PassEffect | null;
 }
 
@@ -63,11 +65,12 @@ export function addDays(day: string, days: number) {
  * The one rule for a pass at the last stage. A fail that costs no stage leaves
  * the item there, so the pass right after it only makes up for the fail. A
  * fail that steps back already costs a stage, so the rule adds nothing to it.
+ * A target that is still wrong holds the item there for as long as it is.
  */
-export function passEffect(item: Pick<ScheduleState, 'stage' | 'last_passed'>, config: Pick<ScheduleConfig, 'intervals' | 'stepBack' | 'archiveAfterFinal'>): PassEffect {
+export function passEffect(item: Pick<ScheduleState, 'stage' | 'last_passed' | 'held'>, config: Pick<ScheduleConfig, 'intervals' | 'stepBack' | 'archiveAfterFinal'>): PassEffect {
   if (item.stage < config.intervals.length) return 'moves_up';
   if (!config.archiveAfterFinal) return 'stays';
-  return config.stepBack === 0 && item.last_passed === false ? 'repeats' : 'archives';
+  return item.held || (config.stepBack === 0 && item.last_passed === false) ? 'repeats' : 'archives';
 }
 
 /**

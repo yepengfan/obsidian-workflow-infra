@@ -1,16 +1,15 @@
 import type { z } from 'zod';
 import { loadBlockChecks } from './block-checks.js';
 import type { BlockMap } from './block-map.js';
-import { lockNotice, lockPoints, scoreRound } from './check-scoring.js';
+import { lockNotice, lockPoints, POINTS_ANSWERED, scoreRound } from './check-scoring.js';
 import { BLOCK_MAP, practiceDomains } from './practice-domains.js';
-import type { AttemptRecord, ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
+import type { ItemState, JudgingRules, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { REVIEW_ITEMS_PREFIX } from './practice-schema.js';
 import type { RoundLocks } from './round-locks.js';
 import { type blockChecksSchema, blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage,
   pointRotation, recordsPoints, renderPoints, reviewCanvasPath } from './sd-blocks.js';
 import { PracticeError } from './errors.js';
-import type { PassCriterion } from './srs/criteria.js';
-import { type HistoryEntry, parseHistory } from './srs/history.js';
+import type { HistoryEntry, PracticeRecord } from './srs/history.js';
 import { matchesMissed, type OpenPoint } from './srs/mistakes.js';
 
 const ROOT = practiceDomains['sd-blocks'].root;
@@ -50,36 +49,37 @@ export class SdBlocksModule implements PracticeModule {
     }
   }
 
-  async review(itemId: string, body: string, open?: readonly OpenPoint[]) {
-    const block = itemBlock(await this.blockMap(), itemId), points = pointRotation(block, parseHistory(body));
+  async review(itemId: string, records: readonly PracticeRecord[], open?: readonly OpenPoint[]) {
+    const block = itemBlock(await this.blockMap(), itemId), points = pointRotation(block, records, open);
     return { block: { id: block.id, title: block.title, note: block.note, cards: block.cards,
       points: open ? points.map(point => ({ ...point, open: openState(open, point.id) })) : points } };
   }
 
   async add(itemId: string) { itemBlock(await this.blockMap(), itemId); }
 
-  async score(itemId: string, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>) {
-    return scoreRound(await this.locks.store.load(itemId, attempt.attempt_id), attempt, declared);
+  async score(itemId: string, attempt: SubmittedAttempt, rules: () => Promise<JudgingRules>) {
+    return scoreRound(await this.locks.store.load(itemId, attempt.attempt_id), attempt, rules);
   }
 
   records(entry: HistoryEntry, { points, scoring }: ScoredAttempt) {
     return recordsPoints(entry, points ?? [], new Set(scoring?.targets.flatMap(target => target.checks ? [target.id] : [])));
   }
 
-  async attempt(itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord> {
+  async attempt(itemId: string, attempt: ModuleAttempt) {
     if (attempt.problem !== undefined || attempt.deep_dives !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
-    const block = itemBlock(await this.blockMap(), itemId), notes = attempt.mistakes ?? [];
-    checkPoints(block, attempt.points);
-    if (!attempt.scoring?.targets.length) checkPointsAnswered(attempt.criteria, attempt.points!);
-    if (!matchesMissed(attempt.points!, notes)) {
+    checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
+    if (!attempt.scoring || !Object.hasOwn(attempt.scoring.criteria, POINTS_ANSWERED)) checkPointsAnswered(attempt.criteria, attempt.points!);
+    if (!matchesMissed(attempt.points!, attempt.mistakes ?? [])) {
       const missed = attempt.points!.filter(point => point.result !== 'mastered').map(point => point.id).join(', ');
       throw new PracticeError('mistakes_mismatch', undefined, `Nothing was saved. mistakes takes at most one note for each point answered partial or weak, and none for another point. ${missed ? `In this round: ${missed}.` : 'This round has none.'}`);
     }
-    return { details: renderPoints(attempt.points!), examined: { answers: attempt.points!, targets: block.points.map(point => point.id), notes } };
+    return renderPoints(attempt.points!);
   }
 
-  async coverage(itemId: string, { history, current }: SavedRounds) {
-    return [pointCoverage(itemBlock(await this.blockMap(), itemId), history, current)];
+  async targets(itemId: string) { return itemBlock(await this.blockMap(), itemId).points.map(point => point.id); }
+
+  async coverage(itemId: string, { history, records, current }: SavedRounds) {
+    return [pointCoverage(itemBlock(await this.blockMap(), itemId), records, history[current])];
   }
 
   /** `Blocks.md` and every note it links, all under System Design. */

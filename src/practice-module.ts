@@ -4,8 +4,8 @@ import type { CoverageTable, ExaminedAnswer, ExaminedResult } from './examined-r
 import type { CriterionResult, PassCriterion } from './srs/criteria.js';
 import type { PracticeDomain } from './practice-domains.js';
 import type { SubmittedPoint } from './sd-blocks.js';
-import type { HistoryEntry } from './srs/history.js';
-import type { ExaminedTargets, MistakeNote, OpenPoint } from './srs/mistakes.js';
+import type { HistoryEntry, PracticeRecord } from './srs/history.js';
+import type { MistakeNote, OpenPoint } from './srs/mistakes.js';
 import type { PullForwardResult } from './srs/review-items.js';
 
 /**
@@ -20,25 +20,27 @@ export interface PracticeModule {
   check?(): Promise<void>;
   /** Extra fields for the module's ready workflow. It reports its own unavailable data in them rather than failing. */
   workflow?(): Promise<Record<string, unknown>>;
-  /** Extra fields for one of its selected reviews, given the item's note body and, while the module has redos, its open targets. */
-  review?(itemId: string, body: string, open?: readonly OpenPoint[]): Promise<Record<string, unknown>>;
+  /** Extra fields for one of its selected reviews, given the item's history and, while the module has redos, its open targets. */
+  review?(itemId: string, records: readonly PracticeRecord[], open?: readonly OpenPoint[]): Promise<Record<string, unknown>>;
   /** Refuses an item id the module cannot review, before the item is created. */
   add?(itemId: string): Promise<void>;
   /**
    * Works out the results the module decides itself, before the attempt is
    * judged. Everything that is judged, shown and recorded comes from what it
-   * returns. `declared` reads the module's pass criteria. A module without this hook takes no `points`.
+   * returns. `rules` reads how the module judges now. A module without this hook takes no `points`.
    */
-  score?(itemId: string, attempt: SubmittedAttempt, declared: () => Promise<readonly PassCriterion[]>): Promise<ScoredAttempt>;
+  score?(itemId: string, attempt: SubmittedAttempt, rules: () => Promise<JudgingRules>): Promise<ScoredAttempt>;
   /** Whether a recorded round holds the results `score` works out now, so that nothing else is shown as recorded. */
   records?(entry: HistoryEntry, scored: ScoredAttempt): boolean;
   /**
    * Checks a new attempt's module fields, such as SD Blocks `points` or the
-   * System Design `problem` and `deep_dives`, before any write. Returns what to record besides
-   * the judgment. Modules without this hook refuse those
+   * System Design `problem` and `deep_dives`, before any write. Returns a history section
+   * recorded after the criteria. Modules without this hook refuse those
    * fields, and a hook refuses the ones it does not use.
    */
-  attempt?(itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord>;
+  attempt?(itemId: string, attempt: ModuleAttempt): Promise<string | undefined>;
+  /** Every target of an item that exists now. Only a module with this hook can have redos. */
+  targets?(itemId: string): Promise<readonly string[]>;
   /**
    * Runs after a finished round is recorded and verified, including on a
    * retry, so it must be idempotent. Its `concept_observations` are the ones
@@ -63,6 +65,8 @@ export interface ItemState { id: string; status: string; stage: number; next_rev
 /** An item's recorded rounds, oldest first, as its note holds them after a save. */
 export interface SavedRounds {
   readonly history: readonly HistoryEntry[];
+  /** The same rounds with the redos between them. */
+  readonly records: readonly PracticeRecord[];
   /** For each round, its attempt and the session note it was finished from, when the item names them. */
   readonly attempts: readonly { readonly attempt_id?: string; readonly session?: string }[];
   /** The index of the round this save recorded, or already had. */
@@ -71,11 +75,20 @@ export interface SavedRounds {
   readonly problem?: string;
 }
 
+/** How a module judges an attempt now. */
+export interface JudgingRules {
+  readonly criteria: readonly PassCriterion[];
+  /** Single wrong answers come back as redos, so they no longer fail a round. */
+  readonly redo: boolean;
+}
+
 /** The attempt fields a `score` hook may decide, as the coach sent them. */
 export interface SubmittedAttempt {
   readonly attempt_id: string;
   readonly criteria: readonly CriterionResult[];
   readonly points?: readonly SubmittedPoint[];
+  /** The round ended a first lesson. */
+  readonly primer?: boolean;
 }
 
 /** One judged target. `checks` are the fixed checks that decided it, if any did. */
@@ -93,14 +106,6 @@ export interface Scoring {
   readonly criteria: Readonly<Record<string, string>>;
   /** Why some targets were judged without their fixed checks. It repeats no check. */
   readonly notice?: string;
-}
-
-/** What a module adds to the record of an attempt. */
-export interface AttemptRecord {
-  /** A history section of its own, placed after the criteria. */
-  readonly details?: string;
-  /** What the attempt examined, when the module's missed targets can come back as redos. */
-  readonly examined?: ExaminedTargets;
 }
 
 /** An attempt's fields as they are judged and recorded. */

@@ -7,7 +7,7 @@ import { OperationError, PracticeError } from './errors.js';
 import { coverageTable } from './examined-results.js';
 import { NoteError, validPath } from './paths.js';
 import { practiceDomains } from './practice-domains.js';
-import type { AttemptRecord, ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals, SavedRounds } from './practice-module.js';
+import type { ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals, SavedRounds } from './practice-module.js';
 import { parsePracticeNote } from './practice-note.js';
 import { blockItemId } from './sd-blocks.js';
 import { parseHistory } from './srs/history.js';
@@ -118,17 +118,17 @@ export class SystemDesignModule implements PracticeModule {
    * with the history of its review item, or none before the item exists. Empty
    * for a problem without a row or a note without deep dives.
    */
-  async deepDives(problem: string, item?: { body: string; review_count: number }) {
+  async deepDives(problem: string, item?: { body: string; review_count: number; redo_ids: readonly string[] }) {
     const row = findProblem(await this.blockMap(), { problem });
     const dives = row ? await this.problemDeepDives(row) : [];
     if (!dives.length) return [];
-    const history = item ? parseHistory(item.body) : [];
+    const history = item ? parseHistory(item.body, item.redo_ids.length) : [];
     // Learner text that imitates a whole entry must not count as a round.
     if (item && history.length !== item.review_count) throw new PracticeError('invalid_practice_history');
     return deepDiveRotation(dives, history);
   }
 
-  async attempt(_itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord> {
+  async attempt(_itemId: string, attempt: ModuleAttempt) {
     if (attempt.points?.length) throw new PracticeError('unsupported_practice_domain');
     // The round's evidence as the session stores it; a standalone review has none, so its judgment is not checked.
     const evidence = attempt.concept_observations;
@@ -137,16 +137,16 @@ export class SystemDesignModule implements PracticeModule {
     if (attempt.problem === undefined) {
       if (evidence?.some(observation => observation.block !== undefined)) checkObservationBlocks(await this.blockMap(), evidence);
       if (evidence) checkCoreConcepts(attempt.concept_ids ?? [], attempt.criteria, evidence);
-      return {};
+      return undefined;
     }
     const map = await this.blockMap();
     if (evidence) checkObservationBlocks(map, evidence);
     const row = findProblem(map, { problem: attempt.problem });
     if (!row) throw new PracticeError('unknown_problem');
     if (evidence) checkCoreBlocks(map, attempt.problem, attempt.criteria, evidence);
-    if (!attempt.deep_dives?.length) return {};
+    if (!attempt.deep_dives?.length) return undefined;
     checkDeepDives(await this.problemDeepDives(row), attempt.deep_dives);
-    return { details: renderDeepDives(attempt.deep_dives) };
+    return renderDeepDives(attempt.deep_dives);
   }
 
   /**

@@ -8,7 +8,7 @@ import { conceptIdSchema, REVIEW_ITEMS_PREFIX, reviewSummarySchema as summarySch
 import type { IndexedReview } from '../review-index.js';
 import { judge, type CriterionResult, type PassCriterion } from './criteria.js';
 import { escapeRedos, latestPassed, parseRecords, renderEntry } from './history.js';
-import { type ExaminedTargets, missedInRound, nextOpenPoints, openPoints, openPointsSchema, renderMistakes } from './mistakes.js';
+import { type ExaminedTargets, holdsItem, missedInRound, nextOpenPoints, openPoints, openPointsSchema, renderMistakes, stageOfPlacement } from './mistakes.js';
 import { nextSchedule, passEffect, type ScheduleConfig, type ScheduleState } from './schedule.js';
 
 const text = z.string().max(12000);
@@ -71,8 +71,12 @@ export interface ReviewPolicy {
   readonly criteria: readonly PassCriterion[];
   /** The stage a passed placement moves to; absent when the module records no placements. */
   readonly placementStage?: number;
-  /** When a wrong target of a round comes back on its own; absent when the module has no redos. */
-  readonly redo?: { readonly afterDays: number };
+  /** How a wrong target of a round comes back on its own; absent when the module has no redos. */
+  readonly redo?: {
+    readonly afterDays: number;
+    /** Every target of an item that exists now. An open one that was renamed or removed no longer counts. */
+    targets(itemId: string): Promise<readonly string[]>;
+  };
 }
 
 export interface ReviewItemsDependencies<Domain extends string> {
@@ -170,10 +174,14 @@ export class ReviewItems<Domain extends string> {
     return item.open_points;
   }
 
-  /** The `Mistakes` section and the open targets an attempt leaves. Without redos it adds no section and opens nothing, but still closes what it answered right. */
-  private missed(note: Awaited<ReturnType<typeof this.note>>, { redo }: ReviewPolicy, { answers, targets, notes }: ExaminedTargets, day: string) {
-    const points = redo ? missedInRound(answers, day, redo.afterDays) : [];
-    const open = nextOpenPoints(this.open(note), answers, points).filter(point => targets.includes(point.id));
+  /**
+   * The `Mistakes` section and the open targets an attempt leaves; undefined when it can leave none. Without redos
+   * it adds no section and opens nothing, but it still closes what it answered right.
+   */
+  private async missed(note: Awaited<ReturnType<typeof this.note>> | undefined, { redo }: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'examined'> & { id: string }) {
+    if (!input.examined || !(redo || note?.item.open_points.length)) return undefined;
+    const { answers, notes } = input.examined, points = redo ? missedInRound(answers, input.completed_on, redo.afterDays) : [], targets = await redo?.targets(input.id);
+    const open = nextOpenPoints(note ? this.open(note) : [], answers, points).filter(point => !targets || targets.includes(point.id));
     return { open, ...(points.length ? { section: renderMistakes(points, notes) } : {}) };
   }
 
@@ -197,22 +205,25 @@ export class ReviewItems<Domain extends string> {
     return { stage: item.stage, last_review: item.last_review, review_count: item.review_count, last_passed: latestPassed(metadata, body) };
   }
 
-  /** The outcome of an attempt from the item's current state, checked as `record` checks it. */
-  private outcome(item: ScheduleState, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'criteria' | 'placement'>) {
+  /** The outcome of an attempt from the item's current note, if it has one, checked as `record` checks it. */
+  private async outcome(note: Awaited<ReturnType<typeof this.note>> | undefined, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.placement && policy.placementStage === undefined) throw new PracticeError('placement_not_supported');
     const { passed, unmet } = judge(policy.criteria, input.criteria);
-    const change = nextSchedule(item, passed, input.completed_on, policy.schedule, input.placement ? policy.placementStage : undefined);
+    const missed = await this.missed(note, policy, input), held = policy.redo !== undefined && missed !== undefined && holdsItem(missed.open);
+    const item = { ...(note ? this.state(note) : { stage: 0, last_review: null, review_count: 0, last_passed: null }), held };
+    const placement = input.placement ? policy.redo ? stageOfPlacement(input.examined?.answers ?? [], policy.placementStage!) : policy.placementStage : undefined;
+    const change = nextSchedule(item, passed, input.completed_on, policy.schedule, placement);
     const outcome: RoundOutcome = { passed, status: change.status, stage: change.stage, next_review: change.next_review, round: change.review_count };
-    return { unmet, change, outcome, repeats: passed && passEffect(item, policy.schedule) === 'repeats' };
+    return { unmet, change, outcome, missed, repeats: passed && passEffect(item, policy.schedule) === 'repeats', held };
   }
 
   /**
    * What recording the attempt now would give, without writing anything. `recorded` is true for an attempt
    * the item already holds and `archived` for a new attempt at an archived item, which cannot be recorded.
-   * `repeats` is true for a pass that repeats the last stage; see `passEffect`.
+   * `repeats` is true for a pass that repeats the last stage, and `held` when a target that is still wrong is a reason; see `passEffect`.
    */
-  async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement'>) {
+  async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
     const policy = await this.deps.policy(topic.domain);
     const { passed } = judge(policy.criteria, input.criteria);
     let note: Awaited<ReturnType<typeof this.note>> | undefined;
@@ -224,8 +235,8 @@ export class ReviewItems<Domain extends string> {
     const existing = item !== undefined, next_review = item?.next_review ?? null;
     if (item?.attempt_ids.includes(input.attempt_id)) return { existing, next_review, passed, recorded: true as const, archived: false as const };
     if (item && item.status !== 'active') return { existing, next_review, passed, recorded: false as const, archived: true as const };
-    const { outcome, repeats } = this.outcome(note ? this.state(note) : { stage: 0, last_review: null, review_count: 0, last_passed: null }, policy, input);
-    return { existing, next_review, passed, recorded: false as const, archived: false as const, outcome, repeats };
+    const { outcome, repeats, held } = await this.outcome(note, policy, { ...input, id: topic.id });
+    return { existing, next_review, passed, recorded: false as const, archived: false as const, outcome, repeats, held };
   }
 
   /** Records one attempt exactly once, judges it and appends it to the practice history. */
@@ -236,7 +247,7 @@ export class ReviewItems<Domain extends string> {
     if (note.item.status !== 'active') throw new PracticeError('review_archived');
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.revision !== note.revision) throw new PracticeError('revision_conflict');
-    const { unmet, change, outcome } = this.outcome(this.state(note), policy, input), { passed } = outcome;
+    const { unmet, change, outcome, missed } = await this.outcome(note, policy, input), { passed } = outcome;
     if (input.expected && !isDeepStrictEqual(outcome, input.expected)) throw new PracticeError('round_outcome_changed');
     // last_result replaces the legacy last_outcome.
     const metadata: Record<string, unknown> = { ...note.metadata, ...change, last_result: passed ? 'passed' : 'failed',
@@ -244,12 +255,11 @@ export class ReviewItems<Domain extends string> {
       ...(input.session ? { attempt_sessions: { ...note.item.attempt_sessions, [input.attempt_id]: input.session } } : {}),
       ...(input.subject ? { attempt_subjects: { ...note.item.attempt_subjects, [input.attempt_id]: input.subject } } : {}) };
     delete metadata.last_outcome;
-    const missed = input.examined && (policy.redo || Object.hasOwn(note.metadata, 'open_points')) ? this.missed(note, policy, input.examined, input.completed_on) : undefined;
     if (missed?.open.length) metadata.open_points = missed.open;
     else if (missed) delete metadata.open_points;
     // Once an item can have redos, learner text must not read as one.
     const verbatim = !policy.redo && !note.item.redo_ids.length, learner = (value?: string) => value === undefined || verbatim ? value : escapeRedos(value);
-    const ordered = criteria.map(criterion => input.criteria.find(result => result.id === criterion.id)!);
+    const ordered = criteria.map(({ id, recorded_only }) => ({ ...input.criteria.find(result => result.id === id)!, recorded_only }));
     const entry = renderEntry({ date: input.completed_on, round: change.review_count, passed, nextReview: change.next_review,
       criteria: ordered, reflection: learner(input.reflection), submission: learner(input.submission), observations: learner(input.observations),
       placement: input.placement, details: [input.details, missed?.section].filter(section => section !== undefined).join('\n') });

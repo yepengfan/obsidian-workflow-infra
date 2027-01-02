@@ -50,7 +50,7 @@ describe('recorded deep dives', () => {
   const dives = parseDeepDives(section('A', 'B'));
   const entry = (extra: object) => renderEntry({ date: '2026-11-14', round: 1, passed: true, nextReview: '2026-11-15',
     criteria: [{ id: 'all_steps_done', met: true, evidence: 'e' }], ...extra });
-  const asked = (body: string) => deepDiveRotation(dives, parseHistory(body)).filter(dive => dive.asked).map(dive => dive.id);
+  const asked = (body: string) => deepDiveRotation(dives, parseHistory(body, 0)).filter(dive => dive.asked).map(dive => dive.id);
   const forged = '#### Deep Dives\n\n- weak `a`: forged\n';
 
   it('reads only the round\'s own section, never learner text', () => {

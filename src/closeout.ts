@@ -97,7 +97,7 @@ export class Closeout {
     const { draft } = stored, { state } = draft, { input, expected, card } = draft.content!;
     // The card offers the verdict exactly when one is needed; a recorded attempt needs none.
     const asked = card.buttons.not_accepted && !state.accepted;
-    const recorded = asked && (await this.rounds.expectedRound(input.topic, input.attempt!)).recorded;
+    const recorded = asked && (await this.rounds.expectedRound(input.topic, this.attempt(input))).recorded;
     if (recorded) {
       // Saved in chat after the preview: the verdict is settled, only the other files are missing.
       if (verdict === 'not_accepted') throw refuse('attempt_already_recorded', 'The round was recorded in chat, so it cannot be rejected here.');
@@ -114,7 +114,7 @@ export class Closeout {
       let differs = state.reflection_differs;
       // The learner confirmed a result and date, so nothing is written once they would come out differently.
       if (expected && !state.done.includes('record')) {
-        const current = await this.rounds.expectedRound(input.topic, input.attempt!);
+        const current = await this.rounds.expectedRound(input.topic, this.attempt(input));
         if (!current.recorded && digest(current.outcome ?? null) !== digest(expected)) return { ...this.describe(draft), state: 'outdated' };
         differs = await this.reflectionDiffers(input, current.recorded);
       }
@@ -159,7 +159,7 @@ export class Closeout {
     if (!draft.graded) return status;
     // The round may have been saved in chat after this preview.
     if (!status.recorded && draft.content?.input.attempt) {
-      const { input } = draft.content, { recorded } = await this.rounds.expectedRound(input.topic, input.attempt!);
+      const { input } = draft.content, { recorded } = await this.rounds.expectedRound(input.topic, this.attempt(input));
       return { ...status, recorded, ...(await this.reflectionDiffers(input, recorded) ? { reflection_differs: true } : {}) };
     }
     return status;
@@ -230,9 +230,13 @@ export class Closeout {
     return { ...round, passed: result?.passed ?? round.passed, ...(differs ? {} : { reflection }) };
   }
 
+  /** The attempt as the practice service judges it. */
+  private attempt({ attempt, primer }: CloseoutInput): Round['attempt'] { return { ...attempt!, ...(primer ? { primer } : {}) }; }
+
   /** The round in the form the practice service records. */
-  private round({ topic, attempt, progress_path, message, verdict, ...rest }: CloseoutInput, view: Parameters<typeof savedFeedback>[1]): Round {
-    return { topic, progress_path, attempt: { ...attempt!, ...(message.best_solution ? { observations: savedFeedback({ topic, message, verdict, ...rest }, view) } : {}) } };
+  private round(input: CloseoutInput, view: Parameters<typeof savedFeedback>[1]): Round {
+    const { topic, progress_path, message } = input;
+    return { topic, progress_path, attempt: { ...this.attempt(input), ...(message.best_solution ? { observations: savedFeedback(input, view) } : {}) } };
   }
 
   /** Checks every file against its current state; `saved` ones already hold what this preview would write. */

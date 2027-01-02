@@ -30,6 +30,7 @@ const policy: MigrationPolicy = {
     const stage = config.schedule.intervals.indexOf(interval as number) + 1;
     return stage ? [[domain, stage]] : [];
   })),
+  redos: domainSchema.options.filter(domain => config.redo?.domains.includes(domain)),
 };
 
 const folder = path.join(vault, REVIEW_ITEMS_PREFIX);
