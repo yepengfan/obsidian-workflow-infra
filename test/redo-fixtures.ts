@@ -3,8 +3,9 @@ import { Closeout } from '../src/closeout.js';
 import { CloseoutDrafts } from '../src/closeout-drafts.js';
 import { type CloseoutInput, closeoutPreviewSchema } from '../src/closeout-schema.js';
 import { parseFrontmatter } from '../src/frontmatter.js';
-import { finishRoundSchema, Practice, recordReviewSchema } from '../src/practice.js';
+import { finishRedoSchema, finishRoundSchema, Practice, recordReviewSchema } from '../src/practice.js';
 import { PracticeNotes } from '../src/practice-note.js';
+import type { ReviewIndex } from '../src/review-index.js';
 import { renderEntry, renderRedo } from '../src/srs/history.js';
 import { missedInRedo, missedInRound, type MistakeNote, renderMistakes } from '../src/srs/mistakes.js';
 import type { ExaminedResult as Result } from '../src/srs/results.js';
@@ -39,7 +40,7 @@ export function withRedo(text: string, date: string, target: string, result: Res
 
 const blocksModule = 'system/modules/sd-blocks/module.md';
 /** Every call gets its own service, as every request does. `redoSetting` undefined leaves the manifest as it is today. */
-export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK }: { recordedOnly?: unknown; onFail?: typeof STEP_BACK } = {}) {
+export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK, activeReviews = index.activeReviews }: { recordedOnly?: unknown; onFail?: typeof STEP_BACK; activeReviews?: ReviewIndex['activeReviews'] } = {}) {
   const store = new VaultStore(), time = { now: clock().getTime() }, signal = new AbortController().signal, original = withOnFail(store.text(practiceModule)!, onFail);
   const set = (value?: unknown) => {
     const { metadata, body } = parseFrontmatter(original)!;
@@ -51,12 +52,13 @@ export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK 
     store.set(blocksModule, `---\n${stringify({ ...metadata, recorded_only: recordedOnly })}---\n${body}`);
   }
   const settings = runtimeSettings({ prefix, practice: { enabled: true, writesEnabled: true, timeZone: 'Australia/Brisbane' } });
-  const practice = () => new Practice(store, index, settings, signal, { writer: store, now: () => new Date(time.now) });
+  const practice = () => new Practice(store, { ...index, activeReviews }, settings, signal, { writer: store, now: () => new Date(time.now) });
   const finish = (input: CloseoutInput) => practice().finishRound(finishRoundSchema.parse({ topic: input.topic, attempt: input.attempt }));
   const record = async (input: CloseoutInput) => {
     await practice().add(input.topic);
     return practice().record(recordReviewSchema.parse({ ...input.attempt, id: input.topic.id, revision: store.revision(itemPath(item)) }));
   };
+  const finishRedo = (input: object) => practice().finishRedo(finishRedoSchema.parse(input));
   const closeout = () => new Closeout(practice(), new CloseoutDrafts(new PracticeNotes(store, prefix, signal, settings.limits.practiceNoteBytes, store)), signal, () => time.now);
   const preview = (input: CloseoutInput) => closeout().preview(closeoutPreviewSchema(2_000_000).parse(input));
   const commit = (preview_id: string) => closeout().commit({ preview_id });
@@ -75,7 +77,7 @@ export function setup(redoSetting?: unknown, { recordedOnly, onFail = STEP_BACK 
     store.set(itemPath(item), `---\n${stringify({ ...metadata, ...change })}---\n${body}${entry}`);
   };
   const addRedo = (date: string, target: string, result: Result) => { store.set(itemPath(item), withRedo(store.text(itemPath(item))!, date, target, result)); };
-  return { store, time, set, order, edit, addRedo, practice, finish, record, preview, commit, card, points, text: () => store.text(itemPath(item))!, metadata: () => parseFrontmatter(store.text(itemPath(item))!)!.metadata };
+  return { store, time, set, order, edit, addRedo, practice, finish, finishRedo, record, preview, commit, card, points, text: () => store.text(itemPath(item))!, metadata: () => parseFrontmatter(store.text(itemPath(item))!)!.metadata };
 }
 export const attempt = (points: Point[], change: Partial<NonNullable<CloseoutInput['attempt']>> = {}) => {
   const input = blockRound(undefined, points.every(entry => entry.result === 'mastered') ? [] : ['points_answered'], { canvas_unavailable: true });

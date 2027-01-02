@@ -7,8 +7,9 @@ import { parsePracticeNote } from '../practice-note.js';
 import { conceptIdSchema, REVIEW_ITEMS_PREFIX, reviewSummarySchema as summarySchema, slugSchema, type ReviewSummary } from '../practice-schema.js';
 import type { IndexedReview } from '../review-index.js';
 import { judge, type CriterionResult, type PassCriterion } from './criteria.js';
-import { escapeRedos, latestPassed, parseRecords, renderEntry } from './history.js';
-import { type ExaminedTargets, holdsItem, missedInRound, nextOpenPoints, openPoints, openPointsSchema, renderMistakes, stageOfPlacement } from './mistakes.js';
+import { escapeRedos, latestPassed, ownText, parseRecords, renderEntry, renderRedo } from './history.js';
+import { type ExaminedTargets, holdsItem, type MistakeNote, missedInRedo, missedInRound, nextOpenPoints, type OpenPoint, openPoints, openPointsSchema, type QueuedRedo, queuedRedo, renderMistakes, stageOfPlacement } from './mistakes.js';
+import { type ExaminedResult, readResults } from './results.js';
 import { nextSchedule, passEffect, type ScheduleConfig, type ScheduleState } from './schedule.js';
 
 const text = z.string().max(12000);
@@ -62,6 +63,17 @@ export interface RecordedAttempt {
   expected?: RoundOutcome;
 }
 
+/** One missed target, redone on its own. */
+export interface RecordedRedo {
+  id: string; attempt_id: string; completed_on: string;
+  /** How long it took, in whole minutes. */
+  minutes: number;
+  answer: { readonly id: string; readonly result: ExaminedResult; readonly evidence: string };
+  /** The new note, when the target was missed again. */
+  note?: MistakeNote;
+  submission?: string;
+}
+
 /** What recording an attempt changes, as far as a learner sees it. */
 export interface RoundOutcome { passed: boolean; status: string; stage: number; next_review: string | null; round: number }
 
@@ -74,6 +86,8 @@ export interface ReviewPolicy {
   /** How a wrong target of a round comes back on its own; absent when the module has no redos. */
   readonly redo?: {
     readonly afterDays: number;
+    /** The time one redo takes. */
+    readonly minutes: number;
     /** Every target of an item that exists now. An open one that was renamed or removed no longer counts. */
     targets(itemId: string): Promise<readonly string[]>;
   };
@@ -90,7 +104,14 @@ export interface ReviewItemsDependencies<Domain extends string> {
   readonly signal: AbortSignal;
 }
 
-type Queue = Record<'overdue' | 'today' | 'unstarted' | 'upcoming', ReviewSummary[]>;
+/** `redo_first` counts the redos that are part of the item's normal round. */
+type QueueEntry = ReviewSummary & { redo_first?: number };
+type Queue = Record<'overdue' | 'today' | 'unstarted' | 'upcoming', QueueEntry[]>;
+type QueueRow = ReviewSummary & { redo?: QueuedRedo | null };
+type Note = Awaited<ReturnType<ReviewItems<string>['note']>>;
+
+/** How often a redo is checked again after another write reached its note first. */
+const REDO_TRIES = 3;
 
 /**
  * The spaced-repetition core: review items, the due queue and recorded
@@ -111,11 +132,11 @@ export class ReviewItems<Domain extends string> {
     return { ...note, ...parsed, item, path };
   }
 
-  private queue(rows: readonly ReviewSummary[], day: string) {
+  private queue(rows: readonly QueueRow[], day: string) {
     const queue: Queue = { overdue: [], today: [], unstarted: [], upcoming: [] };
     const ordered = [...rows].sort((a, b) => (a.next_review ?? '').localeCompare(b.next_review ?? '') || a.id.localeCompare(b.id));
     for (const row of ordered) {
-      const entry = summarySchema.parse(row);
+      const entry: QueueEntry = { ...summarySchema.parse(row), ...(row.redo?.merged ? { redo_first: row.redo.points } : {}) };
       if (row.next_review === null) queue.unstarted.push(entry);
       else if (row.next_review < day) queue.overdue.push(entry);
       else if (row.next_review === day) queue.today.push(entry);
@@ -125,10 +146,15 @@ export class ReviewItems<Domain extends string> {
   }
 
   async reviews(domain: Domain) {
-    await this.deps.policy(domain);
-    const day = this.deps.today();
-    const rows = await this.currentReviews(await this.indexed(domain), day);
-    return { date: day, domain, ...this.queue(rows.filter(row => row.domain === domain && row.status === 'active'), day) };
+    const policy = await this.deps.policy(domain), day = this.deps.today();
+    const rows = (await this.currentReviews(await this.indexed(domain), day, policy)).filter(row => row.domain === domain && row.status === 'active');
+    return { date: day, domain, ...this.queue(rows, day), ...(policy.redo ? { redos: this.redos(rows) } : {}) };
+  }
+
+  /** The redos that are not part of a normal round, one entry per item. It never names a target. */
+  private redos(rows: readonly QueueRow[]) {
+    return rows.flatMap(({ id, title, redo }) => redo && !redo.merged ? [{ id, title, due: redo.due, points: redo.points, minutes: redo.minutes }] : [])
+      .sort((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id));
   }
 
   private async indexed(domain: Domain) {
@@ -139,16 +165,16 @@ export class ReviewItems<Domain extends string> {
     }
   }
 
-  /** Confirms due and unstarted rows against their notes, four at a time. */
-  private async currentReviews(indexed: IndexedReview[], day: string) {
+  /** Confirms due and unstarted rows, and those with a redo, against their notes, four at a time. */
+  private async currentReviews(indexed: IndexedReview[], day: string, policy: ReviewPolicy) {
     const summary = (row: ReviewSummary): ReviewSummary => summarySchema.parse(row);
-    const needsNote = (row: IndexedReview) => row.next_review === null || row.next_review <= day;
-    const rows = indexed.filter(row => !needsNote(row)).map(summary);
+    const needsNote = (row: IndexedReview) => row.next_review === null || row.next_review <= day || (policy.redo !== undefined && row.redo_due !== undefined);
+    const rows: QueueRow[] = indexed.filter(row => !needsNote(row)).map(summary);
     const unconfirmed = indexed.filter(needsNote);
     for (let index = 0; index < unconfirmed.length; index += 4) {
       rows.push(...await Promise.all(unconfirmed.slice(index, index + 4).map(async row => {
         const note = await this.note(row.id, true);
-        return summary(note.item);
+        return { ...summary(note.item), redo: await this.redo(note, policy) };
       })));
     }
     return rows;
@@ -164,24 +190,48 @@ export class ReviewItems<Domain extends string> {
   }
 
   /** The item's open targets. Its history decides; only when that cannot be read back as the item's rounds does the saved copy. */
-  private open({ item, body }: Awaited<ReturnType<typeof this.note>>) {
+  private open(note: Note) {
+    const records = this.records(note);
+    return records ? openPoints(records) : note.item.open_points;
+  }
+
+  /** The item's rounds and redos, or undefined when its history cannot be read back as them. */
+  private records({ item, body }: Note) {
     try {
-      const records = parseRecords(body, item.redo_ids.length);
-      if (records.filter(record => 'round' in record).length === item.review_count) return openPoints(records);
+      const records = parseRecords(body, item.redo_ids.length), rounds = records.filter(record => 'round' in record).length;
+      return rounds === item.review_count && records.length === rounds + item.redo_ids.length ? records : undefined;
     } catch (error) {
       if (!(error instanceof PracticeError)) throw error;
+      return undefined;
     }
-    return item.open_points;
+  }
+
+  /** Leaves out the open targets that no longer exist. Without redos this is not known, and they all stay. */
+  private async existing(open: readonly OpenPoint[], id: string, { redo }: ReviewPolicy) {
+    const targets = await redo?.targets(id);
+    return targets ? open.filter(point => targets.includes(point.id)) : [...open];
+  }
+
+  /** The item's open redos as one entry, or null without any. */
+  private async redo(note: Note, policy: ReviewPolicy) {
+    return policy.redo ? queuedRedo(await this.existing(this.open(note), note.item.id, policy), note.item.next_review, this.deps.today(), policy.redo.minutes) : null;
+  }
+
+  /** The history is in date order, so nothing can be recorded for a day before its last record. */
+  private checkOrder(note: Note, day: string) {
+    const last = this.records(note)?.at(-1)?.date;
+    if (last && day < last) throw new PracticeError('review_date_precedes_last_review', undefined, `Nothing was saved. The item already holds a record of ${last}, and its history stays in date order.`);
   }
 
   /**
    * The `Mistakes` section and the open targets an attempt leaves; undefined when it can leave none. Without redos
    * it adds no section and opens nothing, but it still closes what it answered right.
    */
-  private async missed(note: Awaited<ReturnType<typeof this.note>> | undefined, { redo }: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'examined'> & { id: string }) {
+  private async missed(note: Note | undefined, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'completed_on' | 'examined'> & { id: string }) {
+    const { redo } = policy;
     if (!input.examined || !(redo || note?.item.open_points.length)) return undefined;
-    const { answers, notes } = input.examined, points = redo ? missedInRound(answers, input.completed_on, redo.afterDays) : [], targets = await redo?.targets(input.id);
-    const open = nextOpenPoints(note ? this.open(note) : [], answers, points).filter(point => !targets || targets.includes(point.id));
+    const { answers, notes } = input.examined, points = redo ? missedInRound(answers, input.completed_on, redo.afterDays) : [];
+    const open = await this.existing(nextOpenPoints(note ? this.open(note) : [], answers, points), input.id, policy);
     return { open, ...(points.length ? { section: renderMistakes(points, notes) } : {}) };
   }
 
@@ -201,14 +251,17 @@ export class ReviewItems<Domain extends string> {
     return { ...summarySchema.parse(metadata), concept_ids: metadata.concept_ids, created: true };
   }
 
-  private state({ item, metadata, body }: Awaited<ReturnType<typeof this.note>>): ScheduleState {
+  private state({ item, metadata, body }: Note): ScheduleState {
     return { stage: item.stage, last_review: item.last_review, review_count: item.review_count, last_passed: latestPassed(metadata, body) };
   }
 
   /** The outcome of an attempt from the item's current note, if it has one, checked as `record` checks it. */
-  private async outcome(note: Awaited<ReturnType<typeof this.note>> | undefined, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
+  private async outcome(note: Note | undefined, policy: ReviewPolicy, input: Pick<RecordedAttempt, 'id' | 'attempt_id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
+    if (note?.item.redo_ids.includes(input.attempt_id)) throw new PracticeError('attempt_already_recorded', undefined, 'Nothing was saved. This attempt is already recorded as a redo, so it cannot be a round too.');
     if (input.completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
     if (input.placement && policy.placementStage === undefined) throw new PracticeError('placement_not_supported');
+    // The schedule checks the order of rounds alone.
+    if (note?.item.redo_ids.length) this.checkOrder(note, input.completed_on);
     const { passed, unmet } = judge(policy.criteria, input.criteria);
     const missed = await this.missed(note, policy, input), held = policy.redo !== undefined && missed !== undefined && holdsItem(missed.open);
     const item = { ...(note ? this.state(note) : { stage: 0, last_review: null, review_count: 0, last_passed: null }), held };
@@ -226,7 +279,7 @@ export class ReviewItems<Domain extends string> {
   async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
     const policy = await this.deps.policy(topic.domain);
     const { passed } = judge(policy.criteria, input.criteria);
-    let note: Awaited<ReturnType<typeof this.note>> | undefined;
+    let note: Note | undefined;
     try { note = await this.note(topic.id); } catch (error) {
       if (!(error instanceof NoteError) || error.code !== 'note_unavailable') throw error;
     }
@@ -265,6 +318,63 @@ export class ReviewItems<Domain extends string> {
       placement: input.placement, details: [input.details, missed?.section].filter(section => section !== undefined).join('\n') });
     await this.deps.notes.put(note.path, serializeNote(metadata, note.body + entry), note.revision);
     return { ...summarySchema.parse(metadata), passed, unmet_criteria: unmet, recorded: true };
+  }
+
+  /** A redo the item already holds, as it was recorded; undefined when it holds none with this attempt id. */
+  async recordedRedo(id: string, attemptId: string, target: string) {
+    const note = await this.note(id);
+    return note.item.redo_ids.includes(attemptId) ? this.savedRedo(note, attemptId, target, false) : undefined;
+  }
+
+  /** The result of a saved redo, with where its target and its item stand now. */
+  private async savedRedo(note: Note, attemptId: string, target: string, recorded: boolean) {
+    const records = this.records(note);
+    if (!records) throw new PracticeError('invalid_practice_history');
+    // Each redo appends one id and one record, so both lists have the same order.
+    const redo = records.filter(record => 'target' in record)[note.item.redo_ids.indexOf(attemptId)]!;
+    if (redo.target !== target) throw new PracticeError('attempt_already_recorded', undefined, 'Nothing was saved. This attempt_id already belongs to the redo of another point. Every redo is an attempt of its own.');
+    const policy = await this.deps.policy(note.item.domain as Domain), entry = await this.redo(note, policy);
+    const open = (await this.existing(this.open(note), note.item.id, policy)).find(point => point.id === target);
+    return { ...summarySchema.parse(note.item), attempt_id: attemptId, recorded, result: readResults(ownText(redo))[0]!.result,
+      open: open ? { state: open.state, redo: entry && !entry.merged ? open.due ?? null : null } : null };
+  }
+
+  /**
+   * Records the redo of one wrong target exactly once, in one conditional write. It changes neither the stage nor the
+   * next review and is not a round. When another write reaches the note first, the redo is checked against the new one.
+   */
+  async recordRedo(input: RecordedRedo) {
+    for (let tries = 1; ; tries++) {
+      const note = await this.note(input.id), { item } = note, { answer } = input;
+      if (item.redo_ids.includes(input.attempt_id)) return this.savedRedo(note, input.attempt_id, answer.id, false);
+      const text = await this.withRedo(note, await this.deps.policy(item.domain as Domain), input);
+      try { await this.deps.notes.put(note.path, text, note.revision); } catch (error) {
+        if (!(error instanceof NoteError) || error.code !== 'revision_conflict' || tries === REDO_TRIES) throw error;
+        continue;
+      }
+      return this.savedRedo(await this.note(input.id), input.attempt_id, answer.id, true);
+    }
+  }
+
+  /** The item's note with one more redo, after every check. */
+  private async withRedo(note: Note, policy: ReviewPolicy, { attempt_id, completed_on, minutes, answer, note: mistake, submission }: RecordedRedo) {
+    const { item } = note, { redo } = policy, refuse = (code: string, guidance: string) => new PracticeError(code, undefined, `Nothing was saved. ${guidance}`);
+    if (!redo) throw refuse('redos_not_enabled', 'This kind of practice has no redos.');
+    if (item.attempt_ids.includes(attempt_id)) throw refuse('attempt_already_recorded', 'This attempt is already recorded as a round, so it cannot be a redo too.');
+    if (item.status !== 'active') throw new PracticeError('review_archived');
+    if (completed_on > this.deps.today()) throw new PracticeError('review_date_is_in_future');
+    // A record that cannot be read back could not be told from the one before it.
+    if (!this.records(note)) throw new PracticeError('invalid_practice_history');
+    this.checkOrder(note, completed_on);
+    const before = await this.existing(this.open(note), item.id, policy), point = before.find(candidate => candidate.id === answer.id);
+    if (!point?.due) throw refuse('redo_not_open', point ? 'This point is asked first in the next round and has no redo.' : 'This point is not open any more. It may have been answered right on another device.');
+    if (completed_on <= point.date) throw refuse('redo_not_open', `This point was last answered on ${point.date}, so it can be redone from the next day on.`);
+    if (mistake && answer.result === 'mastered') throw refuse('mistakes_mismatch', 'The point was answered right, so leave out mistake.');
+    const missed = missedInRedo([answer], completed_on, redo.afterDays), open = nextOpenPoints(before, [answer], missed);
+    const metadata: Record<string, unknown> = { ...note.metadata, redo_ids: [...item.redo_ids, attempt_id], open_points: open };
+    if (!open.length) delete metadata.open_points;
+    return serializeNote(metadata, note.body + renderRedo({ date: completed_on, target: answer.id, minutes, result: answer.result, evidence: answer.evidence, submission,
+      ...(missed.length ? { mistakes: renderMistakes(missed, mistake ? [mistake] : []) } : {}) }));
   }
 
   /**

@@ -152,6 +152,7 @@ practice write tools.
 | `practice_closeout_preview` | Check an ended round, store it and show its closing message as a card; see [Closeout card](#closeout-card). |
 | `practice_closeout_commit`, `practice_closeout_status` | Used by the card only: save the next file of a preview, or read what is saved. |
 | `practice_finish_round` | Close out a confirmed attempt with its criteria judgment, including System Design assessment and profile saves. |
+| `practice_finish_redo` | Record the redo of one wrong point without changing its item's stage or dates; see [Redos](#redos). |
 | `practice_rebuild_design_profile` | Rebuild the generated index; see [System Design evidence](#system-design-evidence). |
 | `practice_stage_canvas` | Stage a reviewed drawing and return its snapshot receipt. |
 | `practice_save_canvas` | Conditionally save a reviewed drawing and verify it by reading it back. |
@@ -232,7 +233,7 @@ listed, and are rejected by selected-review and record operations.
 The index trails note saves by seconds. Before returning, every due or unstarted
 row is confirmed against its note's current revision, at most four reads at a
 time. A changed note replaces its row, so a just-recorded round never reappears
-as due. Upcoming Algorithm rows are returned without reading notes; the daily
+as due. Rows with a redo are confirmed in the same way. Upcoming Algorithm rows are returned without reading notes; the daily
 reconcile bounds their staleness. System Design also confirms upcoming rows and
 normalizes their schedules as described below. A newly added review can take a
 few seconds to appear.
@@ -346,7 +347,7 @@ redo: {after_days: 3, minutes: 5, domains: [sd-blocks]}
 
 - A redo is a record of its own between the rounds, `### 2027-03-05 · Redo <id>`. It has no
   round number, is not in `review_count` or `attempt_ids`, and its ID goes into `redo_ids`.
-  The server reads this format; no tool writes one yet.
+  `practice_finish_redo` writes it; see [Redos](#redos).
 - The latest result of a point decides its state: right closes it, and a missed one is open.
   Only results with a heading in `Mistakes` open a point, so older records open none.
 - `open_points` in the item's properties is a copy of that state for the queue and the
@@ -385,6 +386,37 @@ A redo in the history is the latest result of its point, with or without the set
 not count as a round: `examined` and the number of times mastered stay as they are.
 `bin/migrate-review-schedule.ts` replays all of this. It cannot know which points existed at the
 time, so a round that archived its item is taken to have left none of them wrong.
+
+### Redos
+
+While a domain has redos, `practice_reviews` also returns `redos`: one entry per active item,
+`{id, title, due, points, minutes}`, ordered by `due` then ID. It never names a point. Only wrong
+points with a date count; `queuedRedo` in `src/srs/mistakes.ts` holds the rule, and the dashboard
+in the vault follows the same one:
+
+- The redos are merged into the normal round when that is due by today, or no later than one day
+  after the first redo. They then have no entry, and the review has `redo_first`, their number.
+  This is worked out on every read, so it stays right when a date moves.
+- Otherwise the entry has the earliest date and counts the points due by then, or by today when
+  that is later. `minutes` is the setting's `minutes` for each of them.
+- A point that left `Blocks.md` has no redo, and neither has an archived item.
+
+`practice_finish_redo` records one point: `{id, attempt_id, completed_on, minutes, scenario, point,
+mistake}`. `point` is judged as in a round, by its [fixed checks](#fixed-checks) when its canvas
+locked some. `mistake` is the note on a missed point, without an ID.
+
+- **One write.** The record, `redo_ids` and `open_points` change together. Stage, `next_review`,
+  `last_review`, `review_count` and `last_result` stay as they are.
+- **Which point.** It must be wrong with a date, and last answered before `completed_on`
+  (`redo_not_open`). A redo may be early, or be saved while the normal round is due too.
+- **Two devices.** When another write reaches the note first, the redo is checked against the new
+  note, at most three times, and refused if the point is no longer open.
+- **Retry.** A recorded `attempt_id` returns its result and adds nothing, also after the setting
+  was removed. One ID cannot serve two points, or a redo and a round (`attempt_already_recorded`).
+- **Order.** The history is in date order. A redo before the item's last record, or a round before
+  its last redo, is refused (`review_date_precedes_last_review`).
+- **Result.** `result`, and `open`: `null` for a point that is right, otherwise its state with the
+  next redo date, or `null` when the next round asks it first.
 
 ## Closing an attempt
 

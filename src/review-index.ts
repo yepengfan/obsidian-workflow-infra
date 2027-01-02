@@ -2,7 +2,9 @@ import type { PracticeDomain } from './practice-domains.js';
 import type { ReviewSummary } from './practice-schema.js';
 
 /** One indexed review row with the note revision (S3 ETag) it was built from. */
-export type IndexedReview = ReviewSummary & { revision: string };
+export type IndexedReview = ReviewSummary & { revision: string;
+  /** The item's earliest redo date; absent without one, and in a row written before the index held it. */
+  redo_due?: string };
 
 /**
  * Read port for the practice review index. Rows are an eventually consistent

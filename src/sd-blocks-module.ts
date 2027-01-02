@@ -76,7 +76,9 @@ export class SdBlocksModule implements PracticeModule {
     return renderPoints(attempt.points!);
   }
 
-  async targets(itemId: string) { return itemBlock(await this.blockMap(), itemId).points.map(point => point.id); }
+  async targets(itemId: string) {
+    return (await this.blockMap()).blocks.find(block => blockItemId(block.id) === itemId)?.points.map(point => point.id) ?? [];
+  }
 
   async coverage(itemId: string, { history, records, current }: SavedRounds) {
     return [pointCoverage(itemBlock(await this.blockMap(), itemId), records, history[current])];

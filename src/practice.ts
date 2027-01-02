@@ -52,6 +52,9 @@ export const finishRoundSchema = z.strictObject({
   topic: addReviewSchema, attempt: recordReviewSchema.omit({ id: true, revision: true }),
   progress_path: z.string().max(1024).optional(),
 });
+/** The redo of one wrong point. Its time and scenario go into the record, as a round's do. */
+export const finishRedoSchema = z.strictObject({ id: slugSchema, attempt_id: attemptIdSchema, completed_on: dateSchema, minutes: z.number().int().min(1).max(240),
+  scenario: requiredText, point: submittedPointSchema, mistake: mistakeNoteSchema.omit({ id: true }).optional() });
 export const listReviewsSchema = z.strictObject({ domain: domainSchema });
 /** A System Design problem, by its block map id or its breakdown note's title. */
 export const designPreflightSchema = z.strictObject({ problem: slugSchema.optional(), breakdown: z.string().trim().min(1).max(200).optional() })
@@ -94,7 +97,7 @@ export class Practice {
       policy: async domain => {
         const { schedule, policy } = await this.workflows.config(domainSchema.parse(domain)), module = this.modules[domain];
         return { criteria: policy!.pass_criteria, placementStage: policy!.placement_stage, schedule: scheduleRule(schedule),
-          ...(policy!.redo && module?.targets ? { redo: { afterDays: policy!.redo.after_days, targets: id => module.targets!(id) } } : {}) };
+          ...(policy!.redo && module?.targets ? { redo: { afterDays: policy!.redo.after_days, minutes: policy!.redo.minutes, targets: id => module.targets!(id) } } : {}) };
       },
     });
   }
@@ -288,6 +291,17 @@ export class Practice {
     const { recorded, scored } = await this.recordScored(input);
     const extra = await this.completeRound(input);
     return { ...recorded, attempt_id: input.attempt.attempt_id, verified: true, ...extra, ...this.notice(scored), ...await this.coverage(input.topic.domain, input.topic.id, input.attempt.attempt_id) };
+  }
+
+  /** Records the redo of one wrong point between the rounds. The stage and the next review of its item stay as they are. */
+  async finishRedo({ id, attempt_id, completed_on, minutes, scenario, point, mistake }: z.infer<typeof finishRedoSchema>) {
+    // A retry of a recorded redo returns it unchanged, so only a new one is scored.
+    const recorded = await this.items.recordedRedo(id, attempt_id, point.id);
+    if (recorded) return { ...recorded, verified: true };
+    const domain = domainSchema.parse((await this.items.note(id)).item.domain);
+    const scored = await this.score(domain, id, { attempt_id, criteria: [], points: [point] });
+    const saved = await this.items.recordRedo({ id, attempt_id, completed_on, minutes, submission: scenario, answer: scored.points![0]!, ...(mistake ? { note: { id: point.id, ...mistake } } : {}) });
+    return { ...saved, verified: true, ...this.notice(scored) };
   }
 
   /**

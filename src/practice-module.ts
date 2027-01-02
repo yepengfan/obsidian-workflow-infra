@@ -39,7 +39,7 @@ export interface PracticeModule {
    * fields, and a hook refuses the ones it does not use.
    */
   attempt?(itemId: string, attempt: ModuleAttempt): Promise<string | undefined>;
-  /** Every target of an item that exists now. Only a module with this hook can have redos. */
+  /** Every target of an item that exists now; none for an item whose subject is gone. Only a module with this hook can have redos. */
   targets?(itemId: string): Promise<readonly string[]>;
   /**
    * Runs after a finished round is recorded and verified, including on a
