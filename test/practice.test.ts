@@ -20,7 +20,7 @@ import { reviewSummarySchema } from '../src/practice-schema.js';
 import { practiceSkill, registerPracticeTools } from '../src/practice-tools.js';
 import type { IndexedReview, ReviewIndex, SessionIndex } from '../src/review-index.js';
 import { owner, runtimeSettings } from './runtime-fixtures.js';
-import { STEP_BACK, withOnFail } from './schedule-fixtures.js';
+import { STEP_BACK, withOnFail, withoutRedos } from './schedule-fixtures.js';
 
 const root = 'Vault/';
 const items = root + 'Learning/Practice/Review/Items/';
@@ -46,7 +46,7 @@ const settings = (writesEnabled = true) => runtimeSettings({ practice: { enabled
 const item = { id: 'lc-1071', domain: 'algorithm' as const, title: 'GCD of strings', status: 'active' as const,
   review_count: 0, stage: 0, last_review: null as string | null, next_review: null as string | null };
 /** A module's own module.md as imported, with its guard and pass criteria. */
-const domainModule = (domain: 'algorithm' | 'system-design' | 'sd-blocks') => bundle.documents[`system/modules/${domain}/module.md`].text;
+const domainModule = (domain: 'algorithm' | 'system-design' | 'sd-blocks') => withoutRedos(bundle.documents[`system/modules/${domain}/module.md`].text);
 const sd = root + 'Learning/Practice/System-Design/';
 const blockMapPath = sd + 'Blocks.md';
 /** Notes the fixture block map links, relative to the System Design folder. */

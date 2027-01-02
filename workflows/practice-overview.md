@@ -40,6 +40,11 @@ or due-review handoff. A declined reminder is not repeated during this entry.
   Each domain's group is already ordered by `next_review`, then stable ID. Always show
   exact counts. Never read prior solutions, attempt
   history, canvases or every private note to build the overview.
+- While `practice` returns `redo` for a domain, the entries of its `redos` whose `due` is not
+  after `date` are ready, and a ready redo is due work like a due review in every rule
+  below. Sort it in by date, then ID, and count it apart, such as "3 reviews and 1 redo".
+  Show it as the title, the number of points and its own `minutes`, without a stage, and
+  never say which point it asks. It is judged without `pass_criteria`.
 - If availability is partial or a queue read fails, clearly mark the overview
   partial and name the missing coverage. Do not claim complete order, that
   there are no due reviews, or that all domains have been checked. Offer retry
@@ -86,7 +91,7 @@ and claim its due work is complete only if none is left. With the card, checking
 with `practice_reviews` is that fetch. A failed queue read
 does not authorize an automatic new-problem handoff.
 
-Each domain's `time_limits` entry is a one-time continuation check-in; work past it may continue but fails `within_time_limit` where the module declares it. Follow the selected domain's timing and completion rules in its workflow.
+Each domain's `time_limits` entry is a one-time continuation check-in; work past it may continue but fails `within_time_limit` where the module declares it. A criterion that `pass_criteria` marks `recorded_only` is still judged but never fails the attempt. Follow the selected domain's timing and completion rules in its workflow.
 An explicit pause preserves progress for resumption. Other domains follow their
 own time budgets. At the end of the sitting, wait before starting another problem.
 
