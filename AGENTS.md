@@ -1,6 +1,6 @@
 # Project instructions
 
-- Use `yepengfan[bot]` as Author and Committer for all new AI commits. Use `~/.local/bin/publish-pr` for ordinary feature branches. During no-mistakes validation, its App-authenticated daemon publishes after the gate passes. Use a repository-scoped App session for other GitHub writes. Follow [the identity guide](docs/github-app-identity.md); stop if App identity cannot be verified. Never fall back to personal credentials.
+- Use `yepengfan[bot]` as Author and Committer for all new AI commits. Use `~/.local/bin/publish-pr` for ordinary feature branches: it opens a draft, `review NUMBER` starts automatic reviews, and `ready NUMBER` requests the user once the PR is ready. During no-mistakes validation, its App-authenticated daemon publishes after the gate passes. Use a repository-scoped App session for other GitHub writes. Follow [the identity guide](docs/github-app-identity.md); stop if App identity cannot be verified. Never fall back to personal credentials.
 - The user reviews and merges PRs; agents must never merge them.
 - Infrastructure deployment requires the user to review the concrete CDK diff and confirm. Only practice-rule updates deploy automatically after merge; the pipeline decides. Follow [the deployment workflow](docs/github-actions.md).
 

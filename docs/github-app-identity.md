@@ -6,8 +6,11 @@ and personal interactive Git settings are unchanged. A `Verified` signature is
 not required for the initial rollout.
 
 Create all new AI PRs as `yepengfan[bot]`, using the App's
-repository-scoped installation token. The user reviews and merges PRs;
-agents must never merge them or enable auto-merge.
+repository-scoped installation token. A PR that is not ready is a draft, except
+while automatic reviews run, and does not request `yepengfan`. Ready means that
+the change is complete, tests and CI pass, automatic review findings are handled
+with their threads resolved, and the coordinating agent has read the diff. The
+user reviews and merges PRs; agents must never merge them or enable auto-merge.
 
 ## Local credential custody
 
@@ -30,9 +33,23 @@ For ordinary publication, run the following from the feature worktree on the con
 ~/.local/bin/publish-pr --title "Describe the change" --body "Summary and verification"
 ```
 
-The Vault-blessed publisher verifies the App identity and repository scope, pushes the current commit, opens or reuses its PR, and requests review from `yepengfan`. This single invocation covers the identity check, push, and PR creation. To diagnose identity alone, run `~/.local/bin/publish-pr --check` from the same worktree. Stop if identity verification fails.
+The Vault-blessed publisher verifies the App identity and repository scope, pushes the current commit, and opens a draft PR without requesting anyone. New commits return an open PR to draft and withdraw the request for `yepengfan`. This single invocation covers the identity check, push, and PR creation. To diagnose identity alone, run `~/.local/bin/publish-pr --check` from the same worktree. Stop if identity verification fails.
 
-PR comments, including an explicit `@codex review` request, are separate GitHub writes. This repository reviews newly opened PRs automatically. Use the App session below for an explicit review request when a fresh review is needed.
+Then move the PR through its review states from the same worktree:
+
+```sh
+~/.local/bin/publish-pr review PR_NUMBER
+~/.local/bin/publish-pr ready PR_NUMBER
+~/.local/bin/publish-pr draft PR_NUMBER
+```
+
+- `review` takes the PR out of draft without requesting `yepengfan`. The Claude review skips drafts and starts at this point.
+- `ready` requests `yepengfan`, and takes the PR out of draft if needed. It refuses while a check on the head commit is missing, running or failed, was skipped on a draft, or a review thread is unresolved. The [publisher guide](https://github.com/yepengfan/dotfiles/blob/main/docs/fork-maintenance.md#draft-until-ready) lists the exact conditions. It cannot tell whether someone has read the diff.
+- `draft` returns the PR to draft and withdraws the request.
+
+When a PR leaves draft again, the Claude review covers the commits since the last one it reviewed. If the head commit was already reviewed, the check passes without a new comment. So after pushing fixes, run `review` again before `ready`.
+
+PR comments, including an explicit `@codex review` request, are separate GitHub writes. Use `publish-pr comment` or the App session below for them.
 
 ## App session adapter
 
@@ -122,7 +139,9 @@ the final revoke; the token's server-side expiry still applies.
 Contents and Pull requests write plus Metadata read cover ordinary commits and
 PRs. Add Workflows write before committing `.github/workflows` changes. Actions
 read supports CI inspection, Checks read supports check runs, and Commit
-statuses read supports traditional statuses. The adapter requests these extra
+statuses read supports traditional statuses. `publish-pr ready` needs all three.
+GitHub requires Contents write, besides Pull requests write, to change the draft
+state of a PR. The adapter requests these extra
 permissions only when the installation already grants them; Actions, Checks
 and statuses are limited to read. Actions dispatch requires a separate,
 explicitly authorized write-capable path. App permissions do not grant AWS
@@ -135,7 +154,7 @@ so the installation scope is still an independent control.
 
 `--check` verifies real App-authenticated `gh auth status`, `gh-axi repo view`
 and Git HTTPS reads.
-Verify publication on the next intended PR by inspecting its server-side commit identities, head SHA, author, and requested reviewer.
+Verify publication on the next intended PR by inspecting its server-side commit identities, head SHA, author, and draft state.
 
 ## Isolated no-mistakes validation
 
