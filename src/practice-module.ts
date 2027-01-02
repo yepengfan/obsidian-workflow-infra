@@ -5,6 +5,7 @@ import type { CriterionResult, PassCriterion } from './srs/criteria.js';
 import type { PracticeDomain } from './practice-domains.js';
 import type { SubmittedPoint } from './sd-blocks.js';
 import type { HistoryEntry } from './srs/history.js';
+import type { ExaminedTargets, MistakeNote, OpenPoint } from './srs/mistakes.js';
 import type { PullForwardResult } from './srs/review-items.js';
 
 /**
@@ -19,8 +20,8 @@ export interface PracticeModule {
   check?(): Promise<void>;
   /** Extra fields for the module's ready workflow. It reports its own unavailable data in them rather than failing. */
   workflow?(): Promise<Record<string, unknown>>;
-  /** Extra fields for one of its selected reviews, given the item's note body. */
-  review?(itemId: string, body: string): Promise<Record<string, unknown>>;
+  /** Extra fields for one of its selected reviews, given the item's note body and, while the module has redos, its open targets. */
+  review?(itemId: string, body: string, open?: readonly OpenPoint[]): Promise<Record<string, unknown>>;
   /** Refuses an item id the module cannot review, before the item is created. */
   add?(itemId: string): Promise<void>;
   /**
@@ -33,11 +34,11 @@ export interface PracticeModule {
   records?(entry: HistoryEntry, scored: ScoredAttempt): boolean;
   /**
    * Checks a new attempt's module fields, such as SD Blocks `points` or the
-   * System Design `problem` and `deep_dives`, before any write. Returns a history section
-   * recorded after the criteria. Modules without this hook refuse those
+   * System Design `problem` and `deep_dives`, before any write. Returns what to record besides
+   * the judgment. Modules without this hook refuse those
    * fields, and a hook refuses the ones it does not use.
    */
-  attempt?(itemId: string, attempt: ModuleAttempt): Promise<string | undefined>;
+  attempt?(itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord>;
   /**
    * Runs after a finished round is recorded and verified, including on a
    * retry, so it must be idempotent. Its `concept_observations` are the ones
@@ -94,6 +95,14 @@ export interface Scoring {
   readonly notice?: string;
 }
 
+/** What a module adds to the record of an attempt. */
+export interface AttemptRecord {
+  /** A history section of its own, placed after the criteria. */
+  readonly details?: string;
+  /** What the attempt examined, when the module's missed targets can come back as redos. */
+  readonly examined?: ExaminedTargets;
+}
+
 /** An attempt's fields as they are judged and recorded. */
 export interface ScoredAttempt {
   readonly criteria: readonly CriterionResult[];
@@ -107,6 +116,8 @@ export interface ModuleAttempt extends ScoredAttempt {
   readonly problem?: string;
   /** The problem's own deep dives the attempt asked. */
   readonly deep_dives?: readonly DeepDiveResult[];
+  /** The notes on missed targets; absent while the module has no redos. */
+  readonly mistakes?: readonly MistakeNote[];
   /** The item's concepts as they will be stored once the attempt is recorded. */
   readonly concept_ids?: readonly string[];
   /**

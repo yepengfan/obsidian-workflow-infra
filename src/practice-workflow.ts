@@ -17,6 +17,8 @@ const moduleSchema = z.object({ enabled: z.boolean(),
   schedule: z.strictObject({ intervals: z.array(days).min(1).max(20),
     on_fail: z.strictObject({ step_back: z.number().int().min(0).max(20), retry_days: days }), archive_after_final: z.boolean() }),
   shared_criteria: z.array(criterionSchema).max(20).refine(uniqueIds).default([]),
+  // Optional, and outside `schedule`, which a server without redos reads strictly.
+  redo: z.strictObject({ after_days: days, minutes: z.number().int().min(1).max(60), domains: z.array(slugSchema).max(20) }).optional(),
   consumers: z.record(z.string(), z.unknown()) });
 /** One module's registration in the practice-review `consumers` table. */
 const consumerSchema = z.strictObject({ enabled: z.boolean(), module: slugSchema, flow: z.string(), time_limit: z.unknown().optional(),
@@ -25,7 +27,9 @@ const consumerSchema = z.strictObject({ enabled: z.boolean(), module: slugSchema
 const passCriteriaSchema = z.array(z.union([criterionIdSchema, criterionSchema])).min(1).max(20);
 type ModuleConfig = z.infer<typeof moduleSchema>;
 /** `placement_interval` is set for a module that places familiar items; `placement_stage` is the stage that waits it. */
-type DomainPolicy = { time_limit: number; pass_criteria: PassCriterion[]; placement_interval?: number; placement_stage?: number };
+type DomainPolicy = { time_limit: number; pass_criteria: PassCriterion[]; placement_interval?: number; placement_stage?: number;
+  /** Set for a module whose single wrong answers come back as redos. */
+  redo?: { after_days: number; minutes: number } };
 type DomainAvailability = { domain: PracticeDomain; label: string } & (
   ({ status: 'enabled' } & DomainPolicy) | { status: 'disabled' | 'unavailable'; reason: string; errors?: readonly string[] });
 /** A module's own availability condition beyond its configuration, such as a valid data file. */
@@ -57,6 +61,11 @@ const adaptations: Partial<Record<string, string>> = bundle.adaptations;
 const adaptation = (domain: PracticeDomain) => adaptations[domain] ? '\n' + adaptations[domain] : '';
 const placementIntervals = (policies: readonly ({ domain: PracticeDomain } & DomainPolicy)[]) =>
   Object.fromEntries(policies.flatMap(policy => policy.placement_interval ? [[policy.domain, policy.placement_interval]] : []));
+/** The redo setting of each domain that has one, or nothing at all. */
+const redos = (policies: readonly ({ domain: PracticeDomain } & DomainPolicy)[]) => {
+  const listed = policies.flatMap(({ domain, redo }) => redo ? [[domain, redo] as const] : []);
+  return listed.length ? { redo: Object.fromEntries(listed) } : {};
+};
 /** Switched off on purpose, as opposed to broken or misconfigured. */
 const disabledReasons = new Set(['consumer_disabled', 'domain_module_disabled']);
 
@@ -103,7 +112,8 @@ export class PracticeWorkflow {
     // The snapshot always holds the server's definition, so a different flow is one this server has not imported.
     if (consumer.data.flow !== definition.flow) throw new PracticeError('workflow_mapping_changed_refresh_required');
     return { time_limit: limit.data, pass_criteria: criteria,
-      ...(placementStage ? { placement_interval: placement as number, placement_stage: placementStage } : {}) };
+      ...(placementStage ? { placement_interval: placement as number, placement_stage: placementStage } : {}),
+      ...(config.redo?.domains.includes(domain) ? { redo: { after_days: config.redo.after_days, minutes: config.redo.minutes } } : {}) };
   }
   private async domainAvailability(config: ModuleConfig, domain: PracticeDomain): Promise<DomainAvailability> {
     const definition = { domain, label: practiceDomains[domain].label };
@@ -127,7 +137,7 @@ export class PracticeWorkflow {
       selected_domain: domain, available_domains: [{ domain, label: definition.label }], unavailable_domains: [] as DomainAvailability[],
       entry: (bundle.entry + adaptation(domain)).replaceAll('{{domain}}', domain).replaceAll('{{label}}', definition.label).replaceAll('{{flow}}', definition.flow),
       documents: practiceDocuments(domain), time_limits: { [domain]: policy.time_limit }, pass_criteria: { [domain]: policy.pass_criteria },
-      placement_intervals: placementIntervals([{ domain, ...policy }]) };
+      placement_intervals: placementIntervals([{ domain, ...policy }]), ...redos([{ domain, ...policy }]) };
   }
   async workflow(domain?: PracticeDomain) {
     if (domain !== undefined) domainSchema.parse(domain);
@@ -147,7 +157,7 @@ export class PracticeWorkflow {
       entry: bundle.overview, documents: sharedPracticeDocuments,
       time_limits: Object.fromEntries(available.map(state => [state.domain, state.time_limit])),
       pass_criteria: Object.fromEntries(available.map(state => [state.domain, state.pass_criteria])),
-      placement_intervals: placementIntervals(available) };
+      placement_intervals: placementIntervals(available), ...redos(available) };
   }
   async instruction(path: string, offset: number) {
     const doc = documents[path];
