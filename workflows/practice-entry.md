@@ -25,7 +25,9 @@ or due-review handoff. A declined reminder is not repeated during this entry.
 
 List this domain's due reviews using `practice_reviews` with
 `domain: {{domain}}`. One call returns the complete queue, with overdue/today
-ordered by next review date then ID. Use
+ordered by next review date then ID. While `practice` returns `redo` for this domain, the
+entries of `redos` whose `due` is not after `date` are due work too, here and below: sort
+them in by date, then ID, and count them apart from the reviews. Use
 `.agents/skills/practice-review-today/SKILL.md` for each selected item, replacing
 local CLI operations with the corresponding MCP tools. Present a neutral prompt
 using `practice_review` before the independent attempt. Request feedback/history

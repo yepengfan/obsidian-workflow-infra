@@ -12,9 +12,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
 - `practice_review` on an SD Blocks item returns `block.points` already in the
   **Asking order** of `Learning/Practice/Review/AGENTS.md`. Take the scenario's
   points from the top, and never skip one that the latest recorded round left `weak` or
-  `partial`: these come first. Do not reorder them by `examined`, which counts every
-  round, not only mastered ones. Never show the
-  learner the chosen points before the attempt ends.
+  `partial`: these come first. While `practice` returns `redo`, points whose `open` is not
+  null, also from an older round, come even before them: never skip those either. Do not
+  reorder them by `examined`, which counts every round, not only mastered ones. Never show
+  the learner the chosen points before the attempt ends.
 - Teaching visuals shown in chat during a primer, including animations with play, pause,
   replay and a design switch, are allowed and expected; the “build a widget” ban does
   not cover them. Never show them in a placement, review or drawing check. The best
@@ -39,7 +40,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   questions after it. Count them, and handle missing timing, as `within_time_limit` in
   **Judge the attempt** of the sd-blocks skill says. Use the total against
   `time_limits["sd-blocks"]` as a one-time check-in: the learner may finish, but the
-  attempt then fails `within_time_limit`.
+  attempt then fails `within_time_limit`. When `pass_criteria` marks that criterion
+  `recorded_only`, judge it all the same, but it never fails the attempt.
 - Ask every follow-up in chat and end the turn; wait for the learner to answer or decline.
   Honor a request to stop and the time-limit check-in.
 - In a round with checks, **Fixed checks** alone decides what to ask, at most two follow-up
@@ -60,9 +62,10 @@ These rules replace local file steps in the upstream SD Blocks skill.
 - Judge the drawing and the learner's follow-up together. A correct explanation or
   self-correction after a neutral prompt earns full credit: `mastered`, or a yes for the
   check it meets. The prompt itself is not substantive help. If the coach supplied the
-  answer, don't count its repetition as independent evidence. Explain any remaining core
-  gap, not new requirements first introduced in the closing message. Do not reopen points
-  already answered.
+  answer, don't count its repetition as independent evidence. While `practice` returns
+  `redo`, set `helped: true` on a point that got substantive help, which makes it at most
+  partly right. Explain any remaining core gap, not new requirements first introduced in the
+  closing message. Do not reopen points already answered.
 - When the attempt ends, follow **Judge the attempt** and **Close and save** in the
   sd-blocks skill. If ANY selected point is still **Not assessed**, also because a
   question about it, or a part of one, stayed without any answer, that is a
@@ -86,3 +89,8 @@ These rules replace local file steps in the upstream SD Blocks skill.
   `Learning/Practice/Review/AGENTS.md` describes. If a `retry` cannot save it either, treat
   the canvas as unavailable and send the updated closing message. Retry only the missing
   write, retaining the original attempt UUID and date.
+- While `practice` returns `redo`, a round also takes `mistakes`, and a ready entry of `redos`
+  is run as **Redo** in the sd-blocks skill says. The rules above hold for a redo as for a
+  round, except that it is saved with `practice_finish_redo` instead of
+  `practice_finish_round`, and that a redo not assessed has no closing message: save nothing
+  and say that it stays due.

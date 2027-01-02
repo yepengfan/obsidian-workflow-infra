@@ -4,7 +4,7 @@ import bundle from '../workflows/practice.json' with { type: 'json' };
 import type { CloseoutInput } from '../src/closeout-schema.js';
 import type { NoteStore, NoteWriter, WriteCondition } from '../src/note-store.js';
 import { NoteError } from '../src/paths.js';
-import { STEP_BACK, withOnFail } from './schedule-fixtures.js';
+import { STEP_BACK, withOnFail, withoutRedos } from './schedule-fixtures.js';
 
 /** An invented vault for closing rounds. Nothing here comes from a real practice record. */
 export const prefix = 'Vault/';
@@ -29,7 +29,7 @@ export const reviewCanvas = `${design}Blocks/Reviews/parcel-lockers/${today}-rou
 
 export function vaultFiles() {
   return new Map<string, string>([
-    ...['algorithm', 'system-design', 'sd-blocks'].map(module => [`system/modules/${module}/module.md`, documents[`system/modules/${module}/module.md`]!.text] as [string, string]),
+    ...['algorithm', 'system-design', 'sd-blocks'].map(module => [`system/modules/${module}/module.md`, withoutRedos(documents[`system/modules/${module}/module.md`]!.text)] as [string, string]),
     [practiceModule, withOnFail(documents[practiceModule]!.text, STEP_BACK)],
     [`${design}Blocks.md`, blockMap],
     [`${design}Design Patterns/Parcel Lockers.md`, '# Parcel Lockers\n'], [`${design}Design Patterns/Offline Copies.md`, '# Offline Copies\n'],
