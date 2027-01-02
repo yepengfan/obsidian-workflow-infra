@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import LZString from 'lz-string';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import bundle from '../workflows/practice.json' with { type: 'json' };
 import reviewAttempts from './fixtures/review-attempts.json' with { type: 'json' };
 import stepBackAttempts from './fixtures/review-attempts-step-back.json' with { type: 'json' };
+import { AuthError } from '../src/auth.js';
+import { createFetchHandler } from '../src/handler.js';
 import { parseHistory } from '../src/srs/history.js';
 import { Practice, finishRoundSchema, recordReviewSchema, validatePracticeWritePath } from '../src/practice.js';
 import { parseObservations, renderProfile, type StoredObservation } from '../src/design-profile.js';
@@ -503,9 +507,6 @@ describe('practice storage behavior', () => {
 });
 
 it('offers saved checkpoints on fresh practice entry even with empty queues', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { index, store } = setup();
   const options = settings();
   const handler = createFetchHandler(options, { skills: [practiceSkill(options, index)], store, writer: store, verify: async () => owner });
@@ -532,9 +533,6 @@ it('offers saved checkpoints on fresh practice entry even with empty queues', as
 });
 
 it('rejects a topic that can corrupt Excalidraw Markdown through the real MCP client', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store } = setup(), options = settings();
   const client = new Client({ name: 'system-design-topic-test', version: '1' });
   client.onerror = () => {};
@@ -552,9 +550,6 @@ it('rejects a topic that can corrupt Excalidraw Markdown through the real MCP cl
 });
 
 it('creates, updates and reopens a large editable canvas through MCP', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const path = 'Learning/Practice/System-Design/Solutions/Cache-2026-11-14/Cache.excalidraw.md';
   const handler = createFetchHandler(options, { skills: [practiceSkill(options, index)], store, writer: store,
@@ -586,9 +581,6 @@ it('creates, updates and reopens a large editable canvas through MCP', async () 
 });
 
 it('loads and refreshes a saved canvas through the real MCP client without writes or text-summary reconstruction', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store } = setup(false), options = settings(false);
   const path = 'Learning/Practice/System-Design/Solutions/Cache-2026-11-14/Original-name.excalidraw.md';
   const scene = { type: 'excalidraw', version: 2, elements: [
@@ -635,10 +627,6 @@ it('loads and refreshes a saved canvas through the real MCP client without write
 });
 
 it('supports a System Design session and review through the real MCP client without changing Algorithm records', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
-  const { AuthError } = await import('../src/auth.js');
   const { store, practice } = await seeded(), options = settings();
   const algorithm = store.files.get(items + item.id + '.md');
   const client = new Client({ name: 'system-design-user-test', version: '1' });
@@ -736,10 +724,6 @@ it('supports a System Design session and review through the real MCP client with
 });
 
 it('exposes and executes the workflow through the real stateless MCP SDK client', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
-  const { AuthError } = await import('../src/auth.js');
   const store = new PracticeStore(), logs: unknown[] = [];
   let writableToken = false;
   const options = settings();
@@ -798,9 +782,6 @@ it.each([
   { date: '2000-02-29', valid: true },
   { date: '2024-02-29', valid: true },
 ])('validates calendar date $date through MCP before persisting', async ({ date, valid }) => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, practice } = await seeded(), options = settings();
   const revision = (await practice.review(item.id)).revision;
   const before = new Map(store.files), writesBefore = [...store.writes];
@@ -827,9 +808,6 @@ it.each([
 });
 
 it('keeps write tools out of the read-only practice catalog', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const store = new PracticeStore(), options = settings(false);
   const client = new Client({ name: 'practice-read-test', version: '1' });
   client.onerror = () => {};
@@ -847,9 +825,6 @@ it('keeps write tools out of the read-only practice catalog', async () => {
 });
 
 it('requires an explicit writer capability even when the reader also implements put', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const store = new PracticeStore(), options = settings();
   const client = new Client({ name: 'read-capability-test', version: '1' });
   client.onerror = () => {};
@@ -866,9 +841,6 @@ it('requires an explicit writer capability even when the reader also implements 
 });
 
 it('starts generic practice with an overview through the real MCP client, then reads each domain queue in one call', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const store = new PracticeStore(), options = settings();
   for (let index = 0; index < 23; index++) {
     const domain = index % 2 ? 'system-design' : 'algorithm';
@@ -912,9 +884,6 @@ it('starts generic practice with an overview through the real MCP client, then r
 });
 
 it('saves an exact reviewed scene from ChatGPT by receipt and conditionally overwrites a saved drawing', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const path = 'Learning/Practice/System-Design/Solutions/Bitly-2026-11-22/Bitly.excalidraw.md';
   const handler = createFetchHandler(options, { skills: [practiceSkill(options, index)], store, writer: store,
@@ -961,9 +930,6 @@ it('saves an exact reviewed scene from ChatGPT by receipt and conditionally over
 
 const samples = { 'keeps the stage after a fail': reviewAttempts, 'steps back after a fail': stepBackAttempts };
 it.each(['practice_record_review', 'practice_finish_round'].flatMap(name => Object.entries(samples).map(([rule, sample]) => [name, rule, sample] as const)))('executes the shared attempt sample through %s, where the schedule %s, with duplicate and concurrent registration', async (name, _rule, reviewAttempts) => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   store.files.set(configPath, withOnFail(moduleText, reviewAttempts.schedule));
   let day = reviewAttempts.attempts[0]!.date;
@@ -1041,9 +1007,6 @@ it.each(['practice_record_review', 'practice_finish_round'].flatMap(name => Obje
 });
 
 it.each(['practice_record_review', 'practice_finish_round'])('accepts only a judgment of every declared criterion through %s', async name => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, practice, index } = setup(), options = settings();
   await practice.add(designRequest);
   const progress_path = 'Learning/Practice/System-Design/Solutions/criteria/progress.md';
@@ -1180,9 +1143,6 @@ it('preserves a concurrent profile replacement during assessment rebuilding', as
 });
 
 it('registers question concepts and delivers an in-scope evidence-backed outline through MCP', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const observation: StoredObservation = { observation_id: 'cache-answer', attempt_id: 'prior-round', date: '2026-11-10',
     concept_id: 'cache.expiry', performance: 'mastered', summary: 'Bounded cache lifetime.', anchor: 'Answer-1', learner: true };
@@ -1209,9 +1169,6 @@ it('registers question concepts and delivers an in-scope evidence-backed outline
 });
 
 it('recovers and retries MCP closeout while preserving canonical ordering, corrections and legacy concepts', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner,
     verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
@@ -1544,9 +1501,6 @@ it('points MCP clients to sections that the imported practice guides define', ()
 });
 
 it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, with its drawing and code, exactly as sent through MCP', async domain => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
   const client = new Client({ name: 'best-solution', version: '1' });
@@ -1570,9 +1524,6 @@ it.each(['system-design', 'sd-blocks'] as const)('stores the %s best solution, w
 });
 
 it('triages, finishes a primer of and rotates a block with 14 points through MCP', async () => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  const { createFetchHandler } = await import('../src/handler.js');
   const { store, index } = setup(), options = settings();
   const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
   const client = new Client({ name: 'large-block', version: '1' });
@@ -2219,9 +2170,6 @@ describe('the deep dives of a System Design problem', () => {
   });
 
   it('serves and records them through MCP', async () => {
-    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-    const { createFetchHandler } = await import('../src/handler.js');
     const { store, index } = env(), options = settings();
     const handler = createFetchHandler(options, { store, writer: store, verify: async () => owner, verifyScope: async () => owner, skills: [practiceSkill(options, index)] });
     const client = new Client({ name: 'deep-dives', version: '1' });

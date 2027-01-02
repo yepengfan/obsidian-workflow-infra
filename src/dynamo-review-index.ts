@@ -3,7 +3,7 @@ import { practiceSessionIndex, solutions } from './index-modules/practice-sessio
 import { practiceReviewIndex } from './index-modules/practice-review.js';
 import { indexAttributes, indexTableName } from './index-modules/types.js';
 import type { PracticeDomain } from './practice-domains.js';
-import { reviewSummarySchema } from './practice-schema.js';
+import { dateSchema, reviewSummarySchema } from './practice-schema.js';
 import type { IndexedReview, ReviewIndex, SessionIndex } from './review-index.js';
 
 const scalar = (value: AttributeValue | undefined) => value === undefined || value.NULL ? null
@@ -74,7 +74,8 @@ export class DynamoReviewIndex implements ReviewIndex, SessionIndex {
         const values = Object.fromEntries(Object.entries(item).map(([name, value]) => [name, scalar(value)]));
         const revision = values.source_etag;
         if (typeof revision !== 'string' || !revision) throw Error('Index row without a source revision');
-        rows.push({ ...reviewSummarySchema.parse(values), revision });
+        const redo_due = dateSchema.optional().parse(values.redo_due);
+        rows.push({ ...reviewSummarySchema.parse(values), revision, ...(redo_due ? { redo_due } : {}) });
       }
       start = result.LastEvaluatedKey;
     } while (start);

@@ -57,6 +57,10 @@ describe('practice-review declaration', () => {
     expect(row({ stage: '0', review_count: '0', last_review: 'null', next_review: 'null' })).toMatchObject({ queue_sk: UNSTARTED_SORT });
     expect(row({ status: 'archived', next_review: 'null', archived_on: '2026-11-20' }))
       .toMatchObject({ queue_pk: 'algorithm#archived', archived_on: '2026-11-20', queue_sk: UNSTARTED_SORT });
+    // Only the date of the first redo is projected, and no attribute without one.
+    const open = (...points: string[]) => row({ open_points: `[${points.join(', ')}]` }), wrong = (id: string, due: string) => `{ id: ${id}, state: wrong, date: 2026-11-14, due: ${due} }`;
+    expect(open(wrong('b', '2026-11-20'), wrong('a', '2026-11-17'))).toEqual({ ...row({}), redo_due: '2026-11-17' });
+    for (const fields of ['{ id: a, state: partly right, date: 2026-11-14 }', '{ id: a, state: wrong, date: 2026-11-14 }', 'broken']) expect(open(fields)).toEqual(row({}));
     // Note-only fields such as the prompt never reach the index.
     expect(row({})).not.toHaveProperty('prompt');
   });

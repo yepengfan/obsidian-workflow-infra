@@ -47,10 +47,12 @@ and `practice-review.ts` for the first declaration:
 |---|---|
 | `id` | `practice-review`, table `obsidian-mcp-index-practice-review` |
 | `sourcePrefix` | `Learning/Practice/Review/Items/`, flat `<id>.md` notes only |
-| `metadata` | id, domain, title, status, review_count, stage, last_review, next_review, archived_on |
+| `metadata` | id, domain, title, status, review_count, stage, last_review, next_review, archived_on, and `redo_due` when a wrong point has a [redo](practice.md#redos) |
 | `indexes.queue` | partition `<domain>#<status>`, sort `next_review` (`0000-00-00` when unstarted) |
 
-Prompts, attempt IDs and history stay in the note. Adding a module adds its
+Prompts, attempt IDs, history and the open points themselves stay in the note. `redo_due` is the
+earliest redo date. It only tells the queue which notes to read, so rows written before it existed
+need no rebuild: a note gets its first redo by being saved. Adding a module adds its
 table, event filter prefix and IAM grants through the same list, so a new
 module needs the foundation update below before its resources deploy.
 
