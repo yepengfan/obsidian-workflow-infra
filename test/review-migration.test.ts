@@ -2,10 +2,9 @@ import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { parseFrontmatter } from '../src/frontmatter.js';
 import { migrateReview, type MigrationPolicy } from '../src/review-migration.js';
-import type { PracticeDomain } from '../src/practice-domains.js';
 import { renderEntry } from '../src/srs/history.js';
-import { ReviewItems } from '../src/srs/review-items.js';
 import { KEEP_STAGE, rule, STEP_BACK } from './schedule-fixtures.js';
+import { itemsIn, sequences } from './sequence-fixtures.js';
 
 const policy: MigrationPolicy = {
   schedule: { intervals: [1, 3, 7, 14, 30, 60], stepBack: 1, retryDays: 1, archiveAfterFinal: true },
@@ -77,20 +76,18 @@ describe('review schedule migration', () => {
   it.each([['keeps its stage', KEEP_STAGE], ['steps back', STEP_BACK]])('gives every recorded sequence its recorded result where a fail %s', async (_name, onFail) => {
     const schedule = rule(onFail, [1, 3, 7]), criteria = policy.criteria['sd-blocks'];
     const replay = { ...policy, schedule, placementStages: { 'sd-blocks': 2 } };
+    const rules = { schedule, criteria, placementStage: 2 }, day = '2026-11-14', memory = { text: '' };
+    await itemsIn(memory, day, rules).add({ id: 'sdb-caching', domain: 'sd-blocks', title: 'Caching', prompt: 'p' });
+    const after = sequences<'passed' | 'failed' | 'placed: passed' | 'placed: failed'>({ text: memory.text, due: day }, async ({ text, due }, step, number) => {
+      const note = { text }, met = step.endsWith('passed');
+      const { next_review } = await itemsIn(note, due, rules).record({ id: 'sdb-caching', revision: 'r', attempt_id: `a-${number}`, completed_on: due, placement: step.startsWith('placed'),
+        criteria: criteria.map(({ id }) => ({ id, met, evidence: 'e' })) });
+      return { text: note.text, due: next_review };
+    });
     let replayed = 0;
     for (let bits = 0; bits < 2 ** 8; bits++) for (const placement of [false, true]) {
-      let text = '', day = '2026-11-14';
-      const notes = { read: async () => ({ text, revision: 'r' }), put: async (_path: string, next: string) => { text = next; return 'r'; } };
-      const reviews = new ReviewItems<PracticeDomain>({ notes, index: { activeReviews: async () => [] }, signal: new AbortController().signal, today: () => day,
-        registered: (domain): domain is PracticeDomain => domain === 'sd-blocks', policy: async () => ({ schedule, criteria, placementStage: 2 }) });
-      await reviews.add({ id: 'sdb-caching', domain: 'sd-blocks', title: 'Caching', prompt: 'p' });
-      for (let round = 0; round < 8; round++) {
-        const met = Boolean(bits & (1 << round)), saved = await reviews.record({ id: 'sdb-caching', revision: 'r', attempt_id: `a-${round}`, completed_on: day, placement: placement && !round,
-          criteria: criteria.map(({ id }) => ({ id, met, evidence: 'e' })) });
-        if (saved.next_review === null) break;
-        day = saved.next_review;
-      }
-      const { row } = migrateReview('sdb-caching', text, replay);
+      const steps = Array.from({ length: 8 }, (_, round) => bits & (1 << round) ? 'passed' as const : 'failed' as const);
+      const { row } = migrateReview('sdb-caching', (await after(placement ? [`placed: ${steps[0]!}`, ...steps.slice(1)] : steps)).text, replay);
       expect(row, `${bits} ${placement}`).toMatchObject({ changed: false, after: row.before }); replayed++;
     }
     expect(replayed).toBe(512);

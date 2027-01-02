@@ -4,12 +4,11 @@ import { examinedRounds } from '../src/examined-results.js';
 import { migrateReview, type MigrationPolicy } from '../src/review-migration.js';
 import { deepDiveRotation } from '../src/deep-dives.js';
 import { latestPassed, parseHistory, parseRecords } from '../src/srs/history.js';
-import { ReviewItems } from '../src/srs/review-items.js';
 import { addDays } from '../src/srs/schedule.js';
-import type { PracticeDomain } from '../src/practice-domains.js';
 import { design, itemPath, today } from './closeout-fixtures.js';
 import { a, attempt, b, item, note, type Point, point, redo, type Result, round, section, setting, setup, withRedo } from './redo-fixtures.js';
 import { KEEP_STAGE, rule } from './schedule-fixtures.js';
+import { itemsIn, sequences } from './sequence-fixtures.js';
 
 const c = 'door-left-open', d = 'unasked-full-lockers', steps = [1, 3, 7, 14, 30], light = ['no_substantive_help', 'within_time_limit'];
 const on = (change = {}) => setup(setting, { recordedOnly: light, onFail: KEEP_STAGE, ...change });
@@ -196,25 +195,25 @@ describe('a redo between rounds', () => {
 describe('a replay', () => {
   it('gives every sequence of rounds and redos its recorded result', async () => {
     // Every mix of four rounds after the item reached the last stage, with and without a right redo after each wrong answer.
-    const kinds: Result[][] = [['mastered', 'mastered'], ['weak', 'mastered'], ['partial', 'mastered'], ['weak', 'weak']], judged = [{ id: 'points_answered', rule: 'r' }];
-    let held = 0;
+    const kinds = { right: ['mastered', 'mastered'], wrong: ['weak', 'mastered'], partly: ['partial', 'mastered'], 'all wrong': ['weak', 'weak'], redone: ['weak', 'mastered'] } satisfies Record<string, Result[]>;
+    type Kind = keyof typeof kinds;
+    const mix: Kind[] = ['right', 'wrong', 'partly', 'all wrong'], reached = Array.from({ length: 5 }, (): Kind => 'right');
+    const rules = { schedule: rule(KEEP_STAGE), criteria: [{ id: 'points_answered', rule: 'r' }], redo: { afterDays: 3, minutes: 5, targets: async () => [a, b] } };
+    const memory = { text: '' }; await itemsIn(memory, today, rules).add({ id: item, domain: 'sd-blocks', title: 'T', prompt: 'p' });
+    let held = 0, replayed = 0;
+    const after = sequences<Kind>({ text: memory.text, due: today }, async ({ text, due }, kind, number) => {
+      const note = { text }, points = results(...kinds[kind]), met = kind !== 'all wrong';
+      const { next_review } = await itemsIn(note, due, rules).record({ id: item, revision: 'r', attempt_id: `a-${number}`, completed_on: due,
+        criteria: [{ id: 'points_answered', met, evidence: 'e' }], details: section(points), examined: { answers: points, notes: [] } });
+      if (next_review && number >= 5 && met && /state: wrong/u.test(note.text)) held++;
+      return { text: kind === 'redone' ? withRedo(note.text, due, a, 'mastered') : note.text, due: next_review };
+    });
     for (let code = 0; code < 4 ** 4; code++) for (const corrected of [false, true]) {
-      let text = '', day = today;
-      const notes = { read: async () => ({ text, revision: 'r' }), put: async (_path: string, next: string) => { text = next; return 'r'; } };
-      const reviews = new ReviewItems<PracticeDomain>({ notes, index: { activeReviews: async () => [] }, signal: new AbortController().signal, today: () => day,
-        registered: (domain): domain is PracticeDomain => domain === 'sd-blocks', policy: async () => ({ schedule: rule(KEEP_STAGE), criteria: judged, redo: { afterDays: 3, minutes: 5, targets: async () => [a, b] } }) });
-      await reviews.add({ id: item, domain: 'sd-blocks', title: 'T', prompt: 'p' });
-      for (const [number, kind] of [0, 0, 0, 0, 0, ...Array.from({ length: 4 }, (_, at) => Math.floor(code / 4 ** at) % 4)].entries()) {
-        const points = results(...kinds[kind]!), saved = await reviews.record({ id: item, revision: 'r', attempt_id: `a-${number}`, completed_on: day,
-          criteria: [{ id: 'points_answered', met: kind !== 3, evidence: 'e' }], details: section(points), examined: { answers: points, notes: [] } });
-        if (saved.status === 'archived') break;
-        if (number >= 5 && kind !== 3 && /state: wrong/u.test(text)) held++;
-        if (corrected && kind === 1) text = withRedo(text, day, a, 'mastered');
-        day = saved.next_review!;
-      }
-      const { row } = migrateReview(item, text, policy());
-      expect(row, `${code} ${corrected}`).toMatchObject({ changed: false, after: row.before }); expect(row.error).toBeUndefined();
+      const last = Array.from({ length: 4 }, (_, at) => mix[Math.floor(code / 4 ** at) % 4]!).map(kind => corrected && kind === 'wrong' ? 'redone' : kind);
+      const { row } = migrateReview(item, (await after([...reached, ...last])).text, policy());
+      expect(row, `${code} ${corrected}`).toMatchObject({ changed: false, after: row.before }); expect(row.error).toBeUndefined(); replayed++;
     }
+    expect(replayed).toBe(512);
     expect(held).toBeGreaterThan(0);
   });
 
