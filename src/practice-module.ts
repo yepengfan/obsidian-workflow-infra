@@ -100,7 +100,7 @@ export interface ScoredTarget {
 
 /** What a module worked out itself about an attempt. It is shown before saving and never recorded. */
 export interface Scoring {
-  /** Every judged target of a round that fixed checks score; empty for any other round. */
+  /** Every judged target of a round that fixed checks score, or whose module has redos; empty for any other round. */
   readonly targets: readonly ScoredTarget[];
   /** The criteria the module decided, with their text for the closing message. */
   readonly criteria: Readonly<Record<string, string>>;

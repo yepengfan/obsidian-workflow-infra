@@ -2,9 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { closeoutScript } from './closeout-view.js';
 import { closeoutStyle } from './closeout-style.js';
 
-const uri = 'ui://practice/closeout-v5.html';
+const uri = 'ui://practice/closeout-v6.html';
 /** Clients cache the page by its URI, so an older tool catalog still finds one. */
-const earlier = ['ui://practice/closeout-v1.html', 'ui://practice/closeout-v2.html', 'ui://practice/closeout-v3.html', 'ui://practice/closeout-v4.html'];
+const earlier = ['ui://practice/closeout-v1.html', 'ui://practice/closeout-v2.html', 'ui://practice/closeout-v3.html', 'ui://practice/closeout-v4.html', 'ui://practice/closeout-v5.html'];
 const mimeType = 'text/html;profile=mcp-app';
 const cdn = 'https://esm.sh';
 export const closeoutToolMetadata = { ui: { resourceUri: uri }, 'openai/outputTemplate': uri };

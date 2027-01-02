@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { addReviewSchema, recordReviewSchema, revisionSchema } from './practice.js';
+import { addReviewSchema, finishRedoSchema, recordReviewSchema, revisionSchema } from './practice.js';
 import { attemptIdSchema, slugSchema } from './practice-schema.js';
 import { criterionIdSchema } from './srs/criteria.js';
 
@@ -8,7 +8,7 @@ const line = (max: number) => z.string().trim().min(1).max(max);
 
 /** The parts of the closing message the agent writes. The server adds the heading, date, criteria marks, files and the attempt's reflection itself. */
 const closingMessageSchema = z.strictObject({
-  // `id` and an open `result` belong to a round scored by fixed checks, where the server fills in the result.
+  // `id` and an open `result` belong to a round the server scores, where it fills in the result.
   results: z.array(z.strictObject({ id: slugSchema.optional(), name: line(200), result: z.enum(['mastered', 'partial', 'weak', 'not_assessed']).optional(), note: line(500).optional() })).max(20).default([]),
   result_line: line(1000).optional(),
   criteria: z.array(z.strictObject({ id: criterionIdSchema, text: line(300) })).max(20).default([]),
@@ -24,6 +24,8 @@ export const closeoutPreviewSchema = (characters: number) => z.strictObject({
   topic: addReviewSchema,
   attempt: recordReviewSchema.omit({ id: true, revision: true, observations: true, primer: true }).optional(),
   ungraded: z.strictObject({ attempt_id: attemptIdSchema }).optional(),
+  /** The redo of one wrong point, instead of `attempt`. */
+  redo: finishRedoSchema.omit({ id: true }).optional(),
   progress_path: path.optional(),
   canvas: z.strictObject({ path, snapshot: revisionSchema, revision: revisionSchema.nullable() }).optional(),
   canvas_unavailable: z.boolean().default(false),

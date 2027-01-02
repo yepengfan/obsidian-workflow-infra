@@ -112,14 +112,16 @@ export const blockTemplateSchema = z.strictObject({
     !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value.replaceAll('\n', '')) && !value.includes('%%') && !value.includes('```'),
   'Use plain text without control characters, %% or code fences'),
   points: z.array(pointIdSchema).min(1).max(8).refine(ids => new Set(ids).size === ids.length, 'Name each point once').optional(),
-});
+  /** The canvas of a redo, which examines one wrong point on its own. */
+  redo: z.boolean().default(false),
+}).refine(input => !input.redo || input.points?.length === 1, 'A redo needs points with exactly one point');
 export const blockChecksSchema = z.strictObject({ block: slugSchema, attempt_id: attemptIdSchema, canvas_unavailable: z.boolean().default(false) });
 
 /** Each attempt has its own review canvas. */
 export const reviewCanvasPath = (block: string, attemptId: string, day: string) => `${practiceDomains['sd-blocks'].root}Reviews/${block}/${day}-${attemptId}.excalidraw.md`;
 
-/** An unsaved canvas for one block review, showing its scenario. */
-export function blockReviewCanvas(block: Block, input: z.infer<typeof blockTemplateSchema>, day: string) {
-  const { attempt_id, scenario } = blockTemplateSchema.parse(input);
-  return { saved: false, canvas: { path: reviewCanvasPath(block.id, attempt_id, day), drawing: textCanvas([`Block review: ${block.title}`, `Scenario\n${scenario}`], 'sdb-template') } };
+/** An unsaved canvas for one block review, or for the redo of one of its points, showing its scenario. */
+export function blockReviewCanvas(block: Block, { attempt_id, scenario }: z.input<typeof blockTemplateSchema>, day: string, redo?: { readonly minutes: number }) {
+  const heading = redo ? `Redo: ${block.title}\nOne point, ${redo.minutes} minute${redo.minutes === 1 ? '' : 's'}. Stage and next review date do not change.` : `Block review: ${block.title}`;
+  return { saved: false, canvas: { path: reviewCanvasPath(block.id, attempt_id, day), drawing: textCanvas([heading, `Scenario\n${scenario}`], 'sdb-template') } };
 }

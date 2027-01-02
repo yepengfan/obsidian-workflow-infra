@@ -94,7 +94,7 @@ describe('a round where single wrong answers come back as redos', () => {
   it('marks the criteria that are only recorded, and refuses a list that leaves nothing to decide or names an unknown one', async () => {
     expect(await on().practice().workflow('sd-blocks')).toMatchObject({ pass_criteria: { 'sd-blocks': [{ id: 'no_substantive_help', recorded_only: true }, { id: 'within_time_limit', recorded_only: true }, { id: 'points_answered' }] } });
     for (const recordedOnly of [[...light, 'points_answered'], ['tests_pass'], 'within_time_limit', null]) {
-      await expect(on({ recordedOnly }).practice().passCriteria('sd-blocks')).rejects.toMatchObject({ code: 'invalid_pass_criteria' });
+      await expect(on({ recordedOnly }).practice().rules('sd-blocks')).rejects.toMatchObject({ code: 'invalid_pass_criteria' });
     }
   });
 });

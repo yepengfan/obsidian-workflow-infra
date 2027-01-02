@@ -3,9 +3,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { parseFrontmatter } from './frontmatter.js';
 import { PracticeWorkflow, scheduleRule } from './practice-workflow.js';
-import { ReviewItems, serializeNote as serialize, type RoundOutcome } from './srs/review-items.js';
+import { type RecordedRedo, type RedoOutcome, ReviewItems, serializeNote as serialize, type RoundOutcome } from './srs/review-items.js';
 import { criterionResultSchema, judge } from './srs/criteria.js';
-import { type ExaminedTargets, mistakeNoteSchema } from './srs/mistakes.js';
+import { type ExaminedTargets, type MistakeNote, mistakeNoteSchema, recordedNotes, sameNotes } from './srs/mistakes.js';
 import { calendarDay, reviewProgress } from './srs/schedule.js';
 import type { Settings } from './config.js';
 import { NoteError } from './paths.js';
@@ -24,7 +24,7 @@ import { type blockChecksSchema, blockTemplateSchema, submittedPointSchema } fro
 import type { ModuleAttempt, PracticeModule, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { practiceModules } from './practice-modules.js';
 import type { SdBlocksModule } from './sd-blocks-module.js';
-import { holdsReflection, parseHistory, parseRecords } from './srs/history.js';
+import { type HistoryEntry, holdsReflection, ownText, parseHistory, parseRecords } from './srs/history.js';
 import type { SystemDesignModule } from './system-design-module.js';
 import { mapLimited } from './parallel.js';
 
@@ -157,8 +157,11 @@ export class Practice {
     }
   }
 
-  /** The pass criteria the domain's module declares. */
-  async passCriteria(domain: PracticeDomain) { return (await this.workflows.config(domain)).policy!.pass_criteria; }
+  /** The pass criteria the domain's module declares, and how its redos work; without redos it keeps no mistake notes either. */
+  async rules(domain: PracticeDomain) {
+    const { pass_criteria, redo } = (await this.workflows.config(domain)).policy!;
+    return { criteria: pass_criteria, redo };
+  }
 
   /** When the item is due next, or null when it is not scheduled or does not exist. */
   async nextReview(id: string) { return (await this.existingItem(id))?.item.next_review ?? null; }
@@ -293,16 +296,29 @@ export class Practice {
     return { ...recorded, attempt_id: input.attempt.attempt_id, verified: true, ...extra, ...this.notice(scored), ...await this.coverage(input.topic.domain, input.topic.id, input.attempt.attempt_id) };
   }
 
-  /** Records the redo of one wrong point between the rounds. The stage and the next review of its item stay as they are. */
-  async finishRedo({ id, attempt_id, completed_on, minutes, scenario, point, mistake }: z.infer<typeof finishRedoSchema>) {
+  /** Records the redo of one wrong point between the rounds. The stage and the next review of its item stay as they are. `expected` refuses a different outcome. */
+  async finishRedo(input: z.infer<typeof finishRedoSchema>, expected?: RedoOutcome) {
     // A retry of a recorded redo returns it unchanged, so only a new one is scored.
-    const recorded = await this.items.recordedRedo(id, attempt_id, point.id);
+    const recorded = await this.items.recordedRedo(input.id, input.attempt_id, input.point.id);
     if (recorded) return { ...recorded, verified: true };
-    const domain = domainSchema.parse((await this.items.note(id)).item.domain);
-    const scored = await this.score(domain, id, { attempt_id, criteria: [], points: [point] });
-    const saved = await this.items.recordRedo({ id, attempt_id, completed_on, minutes, submission: scenario, answer: scored.points![0]!, ...(mistake ? { note: { id: point.id, ...mistake } } : {}) });
-    return { ...saved, verified: true, ...this.notice(scored) };
+    const { redo, scored } = await this.scoredRedo(domainSchema.parse((await this.items.note(input.id)).item.domain), input);
+    return { ...await this.items.recordRedo({ ...redo, expected }), verified: true, ...this.notice(scored) };
   }
+  private async scoredRedo(domain: PracticeDomain, { id, attempt_id, completed_on, minutes, scenario, point, mistake }: z.infer<typeof finishRedoSchema>): Promise<{ redo: RecordedRedo; scored: ScoredAttempt }> {
+    const scored = await this.score(domain, id, { attempt_id, criteria: [], points: [point] });
+    return { scored, redo: { id, attempt_id, completed_on, minutes, submission: scenario, answer: scored.points![0]!, ...(mistake ? { note: { id: point.id, ...mistake } } : {}) } };
+  }
+  /** Checks a redo and works out what recording it now would give, without writing anything. A recorded one returns as it was saved. */
+  async previewRedo(topic: z.infer<typeof addReviewSchema>, input: Omit<z.infer<typeof finishRedoSchema>, 'id'>) {
+    const { redo, scored } = await this.scoredRedo(topic.domain, { ...input, id: topic.id });
+    const shown = await this.items.expectedRedo(topic, redo), rule = (await this.rules(topic.domain)).redo;
+    // Only a redo from before the setting was removed has no limit to compare with any more.
+    return { ...shown, scored, limit: rule?.minutes ?? null };
+  }
+  /** Whether an attempt is recorded as a redo of this point, with whatever result. */
+  recordHoldsRedo(id: string, attemptId: string, point: string) { return this.items.holdsRedo(id, attemptId, point); }
+  /** A saved redo as its item holds it now; null when it is not recorded. */
+  async redoResult(id: string, attemptId: string) { return await this.items.shownRedo(id, attemptId) ?? null; }
 
   /**
    * Checks a round as `recordRound` does, without writing anything. `progress` is the session note's text to
@@ -373,7 +389,14 @@ export class Practice {
     if (!existing) await this.modules[topic.domain]?.add?.(topic.id);
     const round = await this.items.expected(topic, { ...attempt, criteria: scored.criteria, examined: this.examined({ ...attempt, ...scored }) });
     if (round.recorded && scored.scoring?.targets.length) await this.checkRecorded(topic, attempt.attempt_id, round.passed, scored);
-    return { ...round, scored };
+    // A recorded round shows the notes it was saved with, not the ones of this call.
+    const missed = round.recorded && (await this.rules(topic.domain)).redo ? { missed: await this.recordedMissed(topic.id, attempt.attempt_id) } : {};
+    return { ...round, ...missed, scored };
+  }
+  private async recordedMissed(id: string, attemptId: string) {
+    const { history, current } = await this.savedRounds(id, attemptId), entry = history[current];
+    if (!entry) throw new PracticeError('invalid_practice_history');
+    return this.items.recordedMissed(id, entry);
   }
   /** A recorded round that its module scored cannot be shown with other results than the saved ones. */
   private async checkRecorded({ id, domain }: z.infer<typeof addReviewSchema>, attemptId: string, passed: boolean, scored: ScoredAttempt) {
@@ -473,9 +496,16 @@ export class Practice {
 
   /** Whether a recorded attempt was saved with exactly this reflection. False also when its history cannot be read back. */
   async recordHoldsReflection(id: string, attemptId: string, reflection: string) {
+    return this.recordHolds(id, attemptId, entry => holdsReflection(entry, reflection));
+  }
+  /** Whether a recorded round was saved with exactly these mistake notes. False also when its history cannot be read back. */
+  async recordHoldsMistakes(id: string, attemptId: string, notes: readonly MistakeNote[]) {
+    return this.recordHolds(id, attemptId, entry => sameNotes(recordedNotes(ownText(entry)), notes));
+  }
+  private async recordHolds(id: string, attemptId: string, test: (entry: HistoryEntry) => boolean) {
     try {
       const { history, current } = await this.savedRounds(id, attemptId), entry = history[current];
-      return entry !== undefined && holdsReflection(entry, reflection);
+      return entry !== undefined && test(entry);
     } catch (error) {
       if (error instanceof PracticeError) return false;
       throw error;
@@ -588,9 +618,10 @@ export class Practice {
     if (!path.endsWith('.excalidraw.md') || (!session && !this.modules[domain]?.canvas?.(path))) throw new NoteError('invalid_path');
     await this.workflows.config(domain);
   }
-  async blockTemplate(input: z.infer<typeof blockTemplateSchema>) {
-    await this.workflows.config('sd-blocks');
-    return this.sdBlocks.template(input);
+  async blockTemplate(input: z.input<typeof blockTemplateSchema>) {
+    const parsed = blockTemplateSchema.parse(input), rule = (await this.rules('sd-blocks')).redo;
+    if (parsed.redo && !rule) throw new PracticeError('redos_not_enabled', undefined, 'This kind of practice has no redos.');
+    return this.sdBlocks.template(parsed, parsed.redo ? rule : undefined);
   }
   /** The checks locked for a round, once its reviewed drawing is stored or the caller says it cannot be. */
   async blockChecks(input: z.infer<typeof blockChecksSchema>) {

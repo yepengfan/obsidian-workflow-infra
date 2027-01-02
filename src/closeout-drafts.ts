@@ -5,7 +5,7 @@ import type { CloseoutInput } from './closeout-schema.js';
 import { PracticeError } from './errors.js';
 import { NoteError } from './paths.js';
 import { CANVAS_REVIEW_PREFIX } from './practice-domains.js';
-import type { RoundOutcome } from './srs/review-items.js';
+import type { ConfirmedOutcome } from './closeout-subject.js';
 
 /** Stored previews. One object per attempt, so storing a new preview ends the one before it. */
 
@@ -32,6 +32,8 @@ export interface DraftState {
   signals?: { block: string; result: string }[];
   /** The attempt was recorded in chat with another reflection than the preview shows, or none. */
   reflection_differs?: boolean;
+  /** The same for its mistake notes. */
+  mistakes_differ?: boolean;
 }
 export interface Draft {
   version: 1;
@@ -42,10 +44,12 @@ export interface Draft {
   item_id: string;
   attempt_id: string;
   graded: boolean;
+  /** It records a redo, not a round. */
+  redo?: true;
   steps: DraftStep[];
   state: DraftState;
   /** What was previewed. Removed once everything is saved, so only this receipt stays. */
-  content?: { input: CloseoutInput; expected?: RoundOutcome; card: CloseoutCard };
+  content?: { input: CloseoutInput; expected?: ConfirmedOutcome; card: CloseoutCard };
 }
 export interface StoredDraft { draft: Draft; revision: string }
 

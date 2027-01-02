@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import { buildCard, checkMessage, type CheckedRound, type CloseoutFile, closingMarkdown, markChanges, noteLabel, savedFeedback } from './closeout-card.js';
+import { type CloseoutFile, closingMarkdown, markChanges, noteLabel, type SolutionView } from './closeout-card.js';
 import { CloseoutDrafts, type Draft, type DraftStep, type StoredDraft } from './closeout-drafts.js';
 import type { CloseoutInput, CloseoutNote, commitSchema } from './closeout-schema.js';
+import { closeoutSubject, type CurrentRecord, type SubjectRounds } from './closeout-subject.js';
 import { OperationError, PracticeError } from './errors.js';
 import { NoteError } from './paths.js';
 import type { Practice } from './practice.js';
@@ -18,9 +19,8 @@ const MARK_FRESH_MS = 3_000;
 /** Failures the same preview can get past; anything else needs a new preview. */
 const RETRY = new Set(['timeout', 'note_unavailable', 'closeout_busy']);
 
-type Round = Parameters<Practice['finishRound']>[0];
 /** What a closeout needs from the practice service. */
-export type CloseoutRounds = Pick<Practice, 'read' | 'passCriteria' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' | 'recordHoldsReflection' | 'reviewProgress' |
+export type CloseoutRounds = SubjectRounds & Pick<Practice, 'read' | 'roundResult' | 'redoResult' | 'reviewProgress' |
   'checkCanvas' | 'canvasHolds' | 'saveCanvas' | 'checkCreate' | 'createNote' | 'planUpdate' | 'updateNote'>;
 
 export interface CloseoutStatus {
@@ -30,9 +30,11 @@ export interface CloseoutStatus {
   recorded: boolean;
   /** The round was recorded in chat with another reflection than the card shows, or none, so the card must not show it. */
   reflection_differs?: boolean;
+  /** The same for its mistake notes. */
+  mistakes_differ?: boolean;
   /** `retry`: the same preview can be tried again. Otherwise the chat must make a new one. */
   failed?: { key: string; code: string; retry: boolean };
-  result?: Awaited<ReturnType<Practice['roundResult']>>;
+  result?: Awaited<ReturnType<Practice['roundResult']>> | Awaited<ReturnType<Practice['redoResult']>>;
   /** Where the item stands on the schedule, only once everything is saved. */
   progress?: ReviewProgress;
   block_signals?: { block: string; result: string }[];
@@ -42,8 +44,13 @@ const digest = (value: unknown) => createHash('sha256').update(typeof value === 
 const refuse = (code: string, guidance: string) => new PracticeError(code, undefined, guidance);
 const has = (error: unknown, ...codes: string[]) => error instanceof OperationError && codes.includes(error.code);
 
+type Differences = Pick<CloseoutStatus, 'reflection_differs' | 'mistakes_differ'>;
+/** Only what differs, so a status without differences names none. */
+const differing = ({ reflection_differs, mistakes_differ }: Differences | CurrentRecord): Differences =>
+  ({ ...(reflection_differs ? { reflection_differs } : {}), ...(mistakes_differ ? { mistakes_differ } : {}) });
+
 /**
- * Closes a round from one confirmed preview. `preview` checks and stores everything the learner is shown;
+ * Closes a round or a redo from one confirmed preview. `preview` checks and stores everything the learner is shown;
  * `commit` writes it, one file per call, in a fixed order; `status` tells what is saved. The practice
  * service keeps every rule about notes, canvases and reviews.
  */
@@ -52,21 +59,20 @@ export class Closeout {
     private readonly now: () => number = Date.now) {}
 
   async preview(input: CloseoutInput) {
-    const { topic, attempt } = input, attemptId = attempt?.attempt_id ?? input.ungraded?.attempt_id ?? '';
+    const { topic } = input, subject = closeoutSubject(input, this.rounds), { attemptId } = subject;
     const key = CloseoutDrafts.key(topic.id, attemptId);
     const prior = await this.drafts.load(key);
     if (prior && !this.settled(prior.draft) && this.saving(prior.draft)) throw refuse('closeout_saving', 'The previous preview is being saved. Wait 15 seconds, then try again.');
     const earlier = new Set(prior?.draft.steps.filter(step => prior.draft.state.done.includes(step.key)).map(step => step.fingerprint));
     const files = await this.checkFiles(input, earlier);
     const progress = files.find(file => file.path === input.progress_path)?.text;
-    const round = await this.checkRound(input, progress);
-    checkMessage(input, attempt ? round : null, await this.rounds.passCriteria(topic.domain));
+    const { record, expected, card: build } = await subject.check(progress);
     const steps: DraftStep[] = files.map(({ step }) => step), done = files.filter(file => file.saved).map(({ step }) => step.key);
     const cardFiles = files.map(({ file }) => file);
-    if (attempt && !round.archived) {
+    if (record) {
       steps.push({ key: 'record', kind: 'record', fingerprint: digest(['record', topic.id, attemptId]) });
-      cardFiles.push({ key: 'record', label: round.reflection ? 'Review record with your reflection' : 'Review record', change: round.existing ? 'updated' : 'new' });
-      if (round.recorded) done.push('record');
+      cardFiles.push({ key: 'record', label: record.label, change: record.change });
+      if (record.saved) done.push('record');
       if (input.progress_path) {
         const step: DraftStep = { key: 'complete', kind: 'complete', fingerprint: digest(['complete', topic.id, attemptId]) };
         steps.push(step);
@@ -74,12 +80,10 @@ export class Closeout {
         if (earlier.has(step.fingerprint)) done.push('complete');
       }
     }
-    // Compose every version now, so one that cannot be saved is refused before the learner sees it.
-    const card = markChanges(buildCard(input, round, cardFiles), prior?.draft.content?.card, input.appeal), { best_solution } = card;
-    if (attempt) for (const view of ['shown', 'not_viewed', 'after_save'] as const) savedFeedback(input, view);
+    const card = markChanges(build(cardFiles), prior?.draft.content?.card, input.appeal), { best_solution } = card;
     const draft: Draft = { version: 1, preview_id: CloseoutDrafts.newId(key), ...(best_solution?.show === 'on_request' ? { solution_preview_id: CloseoutDrafts.newId(key) } : {}),
-      created_at: this.now(), item_id: topic.id, attempt_id: attemptId, graded: attempt !== undefined && !round.archived, steps, state: { done },
-      content: { input, card, ...(round.outcome ? { expected: round.outcome } : {}) } };
+      created_at: this.now(), item_id: topic.id, attempt_id: attemptId, graded: record !== undefined, ...(input.redo ? { redo: true } : {}), steps, state: { done },
+      content: { input, card, ...(expected ? { expected } : {}) } };
     let stored: StoredDraft;
     try { stored = await this.drafts.save(this.settled(draft) && steps.length ? this.compact(draft) : draft, prior?.revision); } catch (error) {
       if (has(error, 'revision_conflict')) throw refuse('closeout_busy', 'Another preview or save of this round is running. Try again.');
@@ -94,10 +98,10 @@ export class Closeout {
     let stored = await this.drafts.byId(preview_id);
     const blocked = this.blocked(stored?.draft);
     if (!stored || blocked) return blocked ? this.withResult(blocked, stored?.draft) : this.gone('replaced');
-    const { draft } = stored, { state } = draft, { input, expected, card } = draft.content!;
+    const { draft } = stored, { state } = draft, { input, expected, card } = draft.content!, subject = closeoutSubject(input, this.rounds, card);
     // The card offers the verdict exactly when one is needed; a recorded attempt needs none.
     const asked = card.buttons.not_accepted && !state.accepted;
-    const recorded = asked && (await this.rounds.expectedRound(input.topic, this.attempt(input))).recorded;
+    const recorded = asked && (await subject.current()).recorded;
     if (recorded) {
       // Saved in chat after the preview: the verdict is settled, only the other files are missing.
       if (verdict === 'not_accepted') throw refuse('attempt_already_recorded', 'The round was recorded in chat, so it cannot be rejected here.');
@@ -111,20 +115,20 @@ export class Closeout {
     const step = draft.steps.find(candidate => !state.done.includes(candidate.key));
     if (!step) return this.describe(draft);
     try {
-      let differs = state.reflection_differs;
+      let differs: Differences = state;
       // The learner confirmed a result and date, so nothing is written once they would come out differently.
       if (expected && !state.done.includes('record')) {
-        const current = await this.rounds.expectedRound(input.topic, this.attempt(input));
+        const current = await subject.current();
         if (!current.recorded && digest(current.outcome ?? null) !== digest(expected)) return { ...this.describe(draft), state: 'outdated' };
-        differs = await this.reflectionDiffers(input, current.recorded);
+        differs = current;
       }
-      if (state.saving_at === undefined || this.now() - state.saving_at > MARK_FRESH_MS || state.chosen === undefined || differs !== state.reflection_differs) {
+      if (state.saving_at === undefined || this.now() - state.saving_at > MARK_FRESH_MS || state.chosen === undefined || differs.reflection_differs !== state.reflection_differs || differs.mistakes_differ !== state.mistakes_differ) {
         stored = await this.update(stored, current => {
           current.saving_at = this.now();
           // Both ids name this preview; the one saving started with decides what the record says.
           current.chosen ??= preview_id;
           if (verdict === 'accepted') current.accepted = true;
-          if (differs) current.reflection_differs = true;
+          Object.assign(current, differing(differs));
         });
       }
       const signals = await this.write(stored.draft, step);
@@ -153,22 +157,18 @@ export class Closeout {
   private async withResult(status: CloseoutStatus, draft?: Draft): Promise<CloseoutStatus> {
     if (!draft || draft.state.closed) return status;
     if (status.state === 'saved') {
+      // A redo moves no step of the schedule.
+      if (draft.redo) return { ...status, result: await this.rounds.redoResult(draft.item_id, draft.attempt_id) };
       const [result, progress] = await Promise.all([draft.graded ? this.rounds.roundResult(draft.item_id, draft.attempt_id) : undefined, this.rounds.reviewProgress(draft.item_id)]);
       return { ...status, ...(result === undefined ? {} : { result }), ...(progress ? { progress } : {}) };
     }
     if (!draft.graded) return status;
-    // The round may have been saved in chat after this preview.
-    if (!status.recorded && draft.content?.input.attempt) {
-      const { input } = draft.content, { recorded } = await this.rounds.expectedRound(input.topic, this.attempt(input));
-      return { ...status, recorded, ...(await this.reflectionDiffers(input, recorded) ? { reflection_differs: true } : {}) };
+    // It may have been recorded in chat after this preview.
+    if (!status.recorded && draft.content) {
+      const current = await closeoutSubject(draft.content.input, this.rounds, draft.content.card).current();
+      return { ...status, recorded: current.recorded, ...differing(current) };
     }
     return status;
-  }
-
-  /** Whether an attempt recorded elsewhere holds other words than this preview shows; true or undefined, as it is stored. */
-  private async reflectionDiffers({ topic, attempt }: CloseoutInput, recorded: boolean): Promise<true | undefined> {
-    if (!recorded || attempt?.reflection === undefined) return undefined;
-    return await this.rounds.recordHoldsReflection(topic.id, attempt.attempt_id, attempt.reflection) ? undefined : true;
   }
 
   private gone(state: CloseoutStatus['state']): CloseoutStatus { return { state, saved: [], recorded: false }; }
@@ -178,7 +178,7 @@ export class Closeout {
   private describe({ steps, state }: Draft): CloseoutStatus {
     const complete = steps.length > 0 && steps.every(step => state.done.includes(step.key));
     return { state: complete ? 'saved' : state.done.length ? 'partial' : 'ready', saved: [...state.done], recorded: state.done.includes('record'),
-      ...(state.reflection_differs ? { reflection_differs: true } : {}), ...(state.signals?.length ? { block_signals: state.signals } : {}) };
+      ...differing(state), ...(state.signals?.length ? { block_signals: state.signals } : {}) };
   }
 
   /** The status of a preview nothing more can be saved from. */
@@ -215,28 +215,6 @@ export class Closeout {
       }
     }
     throw new PracticeError('closeout_busy');
-  }
-
-  private async checkRound(input: CloseoutInput, progress?: string): Promise<CheckedRound> {
-    const { topic, attempt } = input;
-    if (!attempt) {
-      return { passed: false, existing: false, recorded: false, archived: false, next_review: await this.rounds.nextReview(topic.id) };
-    }
-    const round = await this.rounds.previewRound(this.round(input, input.message.best_solution?.shown ? 'shown' : 'not_viewed'), progress);
-    const { reflection } = attempt;
-    if (!round.recorded) return { ...round, ...(round.archived ? {} : { reflection }) };
-    // The card repeats what was recorded, not what this call says.
-    const [result, differs] = await Promise.all([this.rounds.roundResult(topic.id, attempt.attempt_id), this.reflectionDiffers(input, true)]);
-    return { ...round, passed: result?.passed ?? round.passed, ...(differs ? {} : { reflection }) };
-  }
-
-  /** The attempt as the practice service judges it. */
-  private attempt({ attempt, primer }: CloseoutInput): Round['attempt'] { return { ...attempt!, ...(primer ? { primer } : {}) }; }
-
-  /** The round in the form the practice service records. */
-  private round(input: CloseoutInput, view: Parameters<typeof savedFeedback>[1]): Round {
-    const { topic, progress_path, message } = input;
-    return { topic, progress_path, attempt: { ...this.attempt(input), ...(message.best_solution ? { observations: savedFeedback(input, view) } : {}) } };
   }
 
   /** Checks every file against its current state; `saved` ones already hold what this preview would write. */
@@ -287,12 +265,8 @@ export class Closeout {
   /** Writes one step. A write that lost a race, or whose answer was lost, counts once the file holds the previewed content. */
   private async write(draft: Draft, step: DraftStep) {
     const { input, expected, card } = draft.content!, { state } = draft;
-    const view = card.best_solution?.show === 'after_save' ? 'after_save' : card.best_solution?.show === 'now' || state.chosen === draft.solution_preview_id ? 'shown' : 'not_viewed';
-    if (step.kind === 'record') { await this.rounds.recordRound(this.round(input, view), expected); return undefined; }
-    if (step.kind === 'complete') {
-      const { block_signals } = await this.rounds.completeRound(this.round(input, view)) as { block_signals?: { block: string; result: string }[] };
-      return block_signals?.map(({ block, result }) => ({ block, result }));
-    }
+    const view: SolutionView = card.best_solution?.show === 'after_save' ? 'after_save' : card.best_solution?.show === 'now' || state.chosen === draft.solution_preview_id ? 'shown' : 'not_viewed';
+    if (step.kind === 'record' || step.kind === 'complete') return closeoutSubject(input, this.rounds, card).write(step.kind, view, expected);
     try {
       if (step.kind === 'canvas') await this.rounds.saveCanvas(input.canvas!.path, { snapshot: input.canvas!.snapshot }, input.canvas!.revision);
       else {
