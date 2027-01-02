@@ -38,7 +38,7 @@ export interface CloseoutSubject {
 }
 
 export type SubjectRounds = Pick<Practice, 'rules' | 'nextReview' | 'previewRound' | 'expectedRound' | 'recordRound' | 'completeRound' | 'roundResult' | 'recordHoldsReflection' | 'recordHoldsMistakes' |
-  'previewRedo' | 'finishRedo'>;
+  'previewRedo' | 'recordHoldsRedo' | 'finishRedo'>;
 
 type Round = Parameters<Practice['finishRound']>[0];
 
@@ -124,13 +124,16 @@ class RedoSubject implements CloseoutSubject {
   }
 
   async current(): Promise<CurrentRecord> {
-    const { point, mistake } = this.redo;
+    const { topic } = this.input, { attempt_id, point, mistake } = this.redo;
     try {
-      const { recorded, outcome, missed } = await this.rounds.previewRedo(this.input.topic, this.redo);
+      const { recorded, outcome, missed } = await this.rounds.previewRedo(topic, this.redo);
       const same = !recorded || sameNotes(missed.flatMap(target => target.note ?? []), mistake ? [{ id: point.id, ...mistake }] : []);
       return { recorded, outcome, ...(same ? {} : { mistakes_differ: true as const }) };
     } catch (error) {
-      if (error instanceof OperationError && error.code === 'attempt_already_recorded') return { recorded: true, mistakes_differ: true };
+      // The id names this point's redo with another result, or something else, and then this redo is not recorded and cannot be.
+      if (error instanceof OperationError && error.code === 'attempt_already_recorded') {
+        return await this.rounds.recordHoldsRedo(topic.id, attempt_id, point.id) ? { recorded: true, mistakes_differ: true } : { recorded: false };
+      }
       if (changed(error)) return { recorded: false };
       throw error;
     }

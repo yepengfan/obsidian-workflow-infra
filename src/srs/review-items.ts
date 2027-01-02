@@ -379,6 +379,12 @@ export class ReviewItems<Domain extends string> {
     return note.item.redo_ids.includes(attemptId) ? this.savedRedo(note, attemptId, target, false) : undefined;
   }
 
+  /** Whether the item holds a redo of this target with this attempt id; one id can also name a round or another target's redo. */
+  async holdsRedo(id: string, attemptId: string, target: string) {
+    const note = await this.note(id);
+    return note.item.redo_ids.includes(attemptId) && this.redoRecord(note, attemptId).target === target;
+  }
+
   /** The record of a saved redo. Each redo appends one id and one record, so both lists have the same order. */
   private redoRecord(note: Note, attemptId: string) {
     const records = this.records(note);

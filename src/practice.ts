@@ -315,6 +315,8 @@ export class Practice {
     // Only a redo from before the setting was removed has no limit to compare with any more.
     return { ...shown, scored, limit: rule?.minutes ?? null };
   }
+  /** Whether an attempt is recorded as a redo of this point, with whatever result. */
+  recordHoldsRedo(id: string, attemptId: string, point: string) { return this.items.holdsRedo(id, attemptId, point); }
   /** A saved redo as its item holds it now; null when it is not recorded. */
   async redoResult(id: string, attemptId: string) { return await this.items.shownRedo(id, attemptId) ?? null; }
 

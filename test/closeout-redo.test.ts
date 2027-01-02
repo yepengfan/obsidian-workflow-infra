@@ -208,6 +208,17 @@ describe('a redo that cannot be saved from its card', () => {
     expect(await env.commit(preview_id)).toMatchObject({ state: 'outdated', saved: [], recorded: false }); expect(files(env)).toEqual(before);
   });
 
+  it.each<[string, (env: Env) => Promise<unknown>, object]>([
+    ['a round', env => env.finish(round([point(d, 'mastered')], { attempt: { attempt_id: 'redo-1', completed_on: due }, message: { results: [{ id: d, name: 'D' }] } })), { attempt_ids: ['round-1', 'redo-1'] }],
+    ['the redo of another point', env => env.finishRedo({ id: item, ...redo(b, 'mastered').redo }), { redo_ids: ['redo-1'] }],
+  ])('does not say that it is recorded once its attempt id is used by %s', async (_name, change, ids) => {
+    const env = await played([point(a, 'weak'), point(b, 'weak'), point(c, 'mastered')]), { preview_id } = await env.preview(redo(a, 'weak')); await change(env);
+    const before = files(env); expect(env.metadata()).toMatchObject(ids);
+    const open = await env.status(preview_id); expect(open).toMatchObject({ recorded: false }); expect(open).not.toHaveProperty('mistakes_differ');
+    expect(await env.commit(preview_id)).toMatchObject({ state: 'outdated', saved: [], recorded: false }); expect(files(env)).toEqual(before);
+    await expect(env.preview(redo(a, 'weak'))).rejects.toMatchObject({ code: 'attempt_already_recorded' });
+  });
+
   it('asks for a new preview when the other device is first by a moment', async () => {
     const env = await played(), { preview_id } = await env.preview(redo(a, 'mastered')); let raced = false;
     env.store.beforePut = async path => { if (path === itemPath(item) && !raced) { raced = true; await env.finishRedo({ id: item, ...redo(a, 'mastered', { attempt_id: 'other' }).redo }); } };
