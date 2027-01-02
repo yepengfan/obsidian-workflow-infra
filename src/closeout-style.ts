@@ -18,6 +18,7 @@ html,body{margin:0;background:transparent}
   --bad:var(--color-text-danger,light-dark(#7f2c28,#ee8884));--bad-bg:var(--color-background-danger,light-dark(#f7ecec,#602a28));
   --warn:var(--color-text-warning,light-dark(#5a4815,#d1a041));--warn-bg:var(--color-background-warning,light-dark(#f6eedf,#483a0f));
   --info:var(--color-text-info,light-dark(#3266ad,#80aadd));--info-bg:var(--color-background-info,light-dark(#d6e4f6,#253e5f));
+  --wrong:light-dark(#b4402b,#ec8571);--partial:light-dark(#8a6114,#dfab4c);--right:light-dark(#40725a,#7fc4a2);
   container:card/inline-size;position:relative;display:grid;max-width:680px;grid-template-columns:minmax(0,1fr);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;
   font:14px/1.5 var(--font-sans,"Anthropic Sans",system-ui,sans-serif);overflow:hidden}
 .loading{padding:20px!important;color:var(--muted)}
@@ -109,13 +110,34 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .chips svg{margin-top:1.75px}.chips .name{min-width:0}
 .dashed{stroke-dasharray:2.5 2.4}
 .now{display:inline-block;font-size:12px;color:var(--info);background:var(--info-bg);border-radius:4px;padding:0 6px;white-space:nowrap}
-.card .saved details{border-bottom:0}
-.saved summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:13px;font-weight:400;color:var(--muted);list-style:none}.saved summary::-webkit-details-marker{display:none}
+.card .saved>details{border-bottom:0}
+.saved>details>summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:13px;font-weight:400;color:var(--muted);list-style:none}.saved>details>summary::-webkit-details-marker{display:none}
 .kept,.open{display:inline-flex;align-items:center;gap:6px}.kept{color:var(--good)}
-.open{text-decoration:underline;text-underline-offset:3px}.saved summary:hover .open{color:var(--text)}.saved details[open] .open svg{transform:rotate(180deg)}
+.open{text-decoration:underline;text-underline-offset:3px}.saved>details>summary:hover .open{color:var(--text)}.saved>details[open]>summary .open svg{transform:rotate(180deg)}
 .saved .said{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}
 .card button.link{min-height:28px;padding:2px 4px;margin:0 -4px;border:0;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 .hidden{position:absolute;top:0;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* A card with mistake notes: one color for each answer, as in the Knowledge Map. */
+.a-wrong{--answer:var(--wrong)}.a-partial{--answer:var(--partial)}.a-right{--answer:var(--right)}
+svg.a{flex:none;width:14px;height:14px;margin:0 1px;fill:none;stroke:var(--answer);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.badge.a-wrong,.badge.a-partial{color:var(--answer);background:color-mix(in srgb,var(--answer) 13%,transparent)}
+.badge svg.a{margin:0}
+.res .answer:not(.a-right){color:var(--answer);font-weight:600}
+.round svg.a{margin-top:3.5px}.round svg.a+.name{flex-basis:120px}.chips svg.a{margin-top:2.75px}
+.miss{border-left:3px solid var(--answer);padding:1px 0 1px 13px;display:grid;gap:2px}
+.miss .key{font-weight:600}
+.miss .lab,.miss dt{color:var(--muted)}
+.miss .when{color:var(--answer);font-size:13px}
+.card .miss details{border:0}
+.card .miss summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:4px 0 0;font-size:13px;font-weight:400;list-style:none}
+.miss summary::-webkit-details-marker{display:none}
+.miss .open{color:var(--muted);text-decoration:none}.miss .open span{text-decoration:underline;text-underline-offset:3px}.miss summary:hover .open{color:var(--text)}
+.miss details[open] .open svg{transform:rotate(180deg)}
+.miss dl{margin:8px 0 4px;display:grid}
+.miss dt{font-size:13px}.miss dd{margin:0 0 8px;overflow-wrap:anywhere}.miss dd:last-child{margin:0}
+.card .sub:has(.miss) td{padding-bottom:14px}
+.folds details+details{border-top:0}
+.card h4.point{margin-bottom:6px}
 /* The host shows less than the card needs: the content scrolls and the main button stays in view. */
 .card.pinned{grid-template-rows:minmax(0,1fr) auto;height:var(--cap)}
 .pinned .scroll{position:relative;overflow-y:auto;min-height:0}

@@ -7,8 +7,8 @@ import { parsePracticeNote } from '../practice-note.js';
 import { conceptIdSchema, REVIEW_ITEMS_PREFIX, reviewSummarySchema as summarySchema, slugSchema, type ReviewSummary } from '../practice-schema.js';
 import type { IndexedReview } from '../review-index.js';
 import { judge, type CriterionResult, type PassCriterion } from './criteria.js';
-import { escapeRedos, latestPassed, ownText, parseRecords, renderEntry, renderRedo } from './history.js';
-import { type ExaminedTargets, holdsItem, type MistakeNote, missedInRedo, missedInRound, nextOpenPoints, type OpenPoint, openPoints, openPointsSchema, type QueuedRedo, queuedRedo, renderMistakes, stageOfPlacement } from './mistakes.js';
+import { escapeRedos, latestPassed, ownText, parseRecords, type PracticeRecord, renderEntry, renderRedo } from './history.js';
+import { type ComesBack, comesBack, type ExaminedTargets, holdsItem, type MistakeNote, missedInRedo, missedInRound, nextOpenPoints, type OpenPoint, openPoints, openPointsSchema, type QueuedRedo, queuedRedo, recordedMissed, recordedNotes, renderMistakes, stageOfPlacement } from './mistakes.js';
 import { type ExaminedResult, readResults } from './results.js';
 import { nextSchedule, passEffect, type ScheduleConfig, type ScheduleState } from './schedule.js';
 
@@ -72,10 +72,44 @@ export interface RecordedRedo {
   /** The new note, when the target was missed again. */
   note?: MistakeNote;
   submission?: string;
+  /** What the learner confirmed; recording something else is refused with `round_outcome_changed`. */
+  expected?: RedoOutcome;
+}
+
+/** What a redo leaves: its result, the target's new redo date, and its item's stage and next review, which it never changes. */
+export interface RedoOutcome { result: ExaminedResult; due: string | null; stage: number; next_review: string | null }
+
+/** A missed target of one record: its saved note, if it has one, and how it comes back. */
+export type MissedTarget = ComesBack & { readonly note?: MistakeNote };
+
+/** A redo as the learner sees it, before or after the save. */
+export interface ShownRedo {
+  readonly recorded: boolean;
+  readonly outcome: RedoOutcome;
+  /** The target when it was missed again; none once it was answered right. */
+  readonly missed: readonly MissedTarget[];
+  /** How many wrong targets of the item still wait for their redo. */
+  readonly left: number;
+  readonly completed_on: string;
 }
 
 /** What recording an attempt changes, as far as a learner sees it. */
 export interface RoundOutcome { passed: boolean; status: string; stage: number; next_review: string | null; round: number }
+
+/** What recording an attempt now would give; see `ReviewItems.expected`. */
+export interface ExpectedRound {
+  readonly existing: boolean;
+  readonly next_review: string | null;
+  readonly passed: boolean;
+  readonly recorded: boolean;
+  readonly archived: boolean;
+  /** Only for an attempt that can be recorded, as are the fields after it. */
+  readonly outcome?: RoundOutcome;
+  readonly repeats?: boolean;
+  readonly held?: boolean;
+  /** How each missed target comes back; absent while the module has no redos. */
+  readonly missed?: readonly MissedTarget[];
+}
 
 /** How one module's items are scheduled and judged. */
 export interface ReviewPolicy {
@@ -232,7 +266,7 @@ export class ReviewItems<Domain extends string> {
     if (!input.examined || !(redo || note?.item.open_points.length)) return undefined;
     const { answers, notes } = input.examined, points = redo ? missedInRound(answers, input.completed_on, redo.afterDays) : [];
     const open = await this.existing(nextOpenPoints(note ? this.open(note) : [], answers, points), input.id, policy);
-    return { open, ...(points.length ? { section: renderMistakes(points, notes) } : {}) };
+    return { open, points, ...(points.length ? { section: renderMistakes(points, notes) } : {}) };
   }
 
   /** Creates an unstarted item once; an existing item with the same domain and title is returned unchanged. */
@@ -276,7 +310,7 @@ export class ReviewItems<Domain extends string> {
    * the item already holds and `archived` for a new attempt at an archived item, which cannot be recorded.
    * `repeats` is true for a pass that repeats the last stage, and `held` when a target that is still wrong is a reason; see `passEffect`.
    */
-  async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>) {
+  async expected(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Pick<RecordedAttempt, 'attempt_id' | 'completed_on' | 'criteria' | 'placement' | 'examined'>): Promise<ExpectedRound> {
     const policy = await this.deps.policy(topic.domain);
     const { passed } = judge(policy.criteria, input.criteria);
     let note: Note | undefined;
@@ -286,10 +320,29 @@ export class ReviewItems<Domain extends string> {
     const item = note?.item;
     if (item && (item.domain !== topic.domain || item.title !== topic.title.trim())) throw new PracticeError('review_id_conflict');
     const existing = item !== undefined, next_review = item?.next_review ?? null;
-    if (item?.attempt_ids.includes(input.attempt_id)) return { existing, next_review, passed, recorded: true as const, archived: false as const };
-    if (item && item.status !== 'active') return { existing, next_review, passed, recorded: false as const, archived: true as const };
-    const { outcome, repeats, held } = await this.outcome(note, policy, { ...input, id: topic.id });
-    return { existing, next_review, passed, recorded: false as const, archived: false as const, outcome, repeats, held };
+    if (item?.attempt_ids.includes(input.attempt_id)) return { existing, next_review, passed, recorded: true, archived: false };
+    if (item && item.status !== 'active') return { existing, next_review, passed, recorded: false, archived: true };
+    const { outcome, repeats, held, missed } = await this.outcome(note, policy, { ...input, id: topic.id });
+    return { existing, next_review, passed, recorded: false, archived: false, outcome, repeats, held,
+      ...(policy.redo && missed ? { missed: this.withNotes(comesBack(missed.points, missed.open, outcome, this.deps.today()), input.examined?.notes ?? []) } : {}) };
+  }
+
+  /** The missed targets of one saved record with their notes, and how each comes back as the item stands now. */
+  async recordedMissed(id: string, record: PracticeRecord): Promise<MissedTarget[]> {
+    const note = await this.note(id);
+    return this.missedOf(note, record, await this.openNow(note));
+  }
+  private missedOf(note: Note, record: PracticeRecord, open: readonly OpenPoint[]) {
+    const own = ownText(record);
+    return this.withNotes(comesBack(recordedMissed(own, record.date), open, note.item, this.deps.today()), recordedNotes(own));
+  }
+  /** The item's open targets that exist now. */
+  private async openNow(note: Note) { return this.existing(this.open(note), note.item.id, await this.deps.policy(note.item.domain as Domain)); }
+  private withNotes(missed: readonly ComesBack[], notes: readonly MistakeNote[]): MissedTarget[] {
+    return missed.map(target => {
+      const note = notes.find(candidate => candidate.id === target.id);
+      return note ? { ...target, note } : target;
+    });
   }
 
   /** Records one attempt exactly once, judges it and appends it to the practice history. */
@@ -326,12 +379,22 @@ export class ReviewItems<Domain extends string> {
     return note.item.redo_ids.includes(attemptId) ? this.savedRedo(note, attemptId, target, false) : undefined;
   }
 
-  /** The result of a saved redo, with where its target and its item stand now. */
-  private async savedRedo(note: Note, attemptId: string, target: string, recorded: boolean) {
+  /** Whether the item holds a redo of this target with this attempt id; one id can also name a round or another target's redo. */
+  async holdsRedo(id: string, attemptId: string, target: string) {
+    const note = await this.note(id);
+    return note.item.redo_ids.includes(attemptId) && this.redoRecord(note, attemptId).target === target;
+  }
+
+  /** The record of a saved redo. Each redo appends one id and one record, so both lists have the same order. */
+  private redoRecord(note: Note, attemptId: string) {
     const records = this.records(note);
     if (!records) throw new PracticeError('invalid_practice_history');
-    // Each redo appends one id and one record, so both lists have the same order.
-    const redo = records.filter(record => 'target' in record)[note.item.redo_ids.indexOf(attemptId)]!;
+    return records.filter(record => 'target' in record)[note.item.redo_ids.indexOf(attemptId)]!;
+  }
+
+  /** The result of a saved redo, with where its target and its item stand now. */
+  private async savedRedo(note: Note, attemptId: string, target: string, recorded: boolean) {
+    const redo = this.redoRecord(note, attemptId);
     if (redo.target !== target) throw new PracticeError('attempt_already_recorded', undefined, 'Nothing was saved. This attempt_id already belongs to the redo of another point. Every redo is an attempt of its own.');
     const policy = await this.deps.policy(note.item.domain as Domain), entry = await this.redo(note, policy);
     const open = (await this.existing(this.open(note), note.item.id, policy)).find(point => point.id === target);
@@ -347,7 +410,8 @@ export class ReviewItems<Domain extends string> {
     for (let tries = 1; ; tries++) {
       const note = await this.note(input.id), { item } = note, { answer } = input;
       if (item.redo_ids.includes(input.attempt_id)) return this.savedRedo(note, input.attempt_id, answer.id, false);
-      const text = await this.withRedo(note, await this.deps.policy(item.domain as Domain), input);
+      const { text, outcome } = await this.withRedo(note, await this.deps.policy(item.domain as Domain), input);
+      if (input.expected && !isDeepStrictEqual(outcome, input.expected)) throw new PracticeError('round_outcome_changed');
       try { await this.deps.notes.put(note.path, text, note.revision); } catch (error) {
         if (!(error instanceof NoteError) || error.code !== 'revision_conflict' || tries === REDO_TRIES) throw error;
         continue;
@@ -356,7 +420,30 @@ export class ReviewItems<Domain extends string> {
     }
   }
 
-  /** The item's note with one more redo, after every check. */
+  /** What recording the redo now would give, without writing anything, or the redo as it was saved. */
+  async expectedRedo(topic: Pick<NewReview<Domain>, 'id' | 'domain' | 'title'>, input: Omit<RecordedRedo, 'id' | 'expected'>): Promise<ShownRedo> {
+    const note = await this.note(topic.id), { item } = note;
+    if (item.domain !== topic.domain || item.title !== topic.title.trim()) throw new PracticeError('review_id_conflict');
+    if (item.redo_ids.includes(input.attempt_id)) {
+      const saved = await this.shownRedo(topic.id, input.attempt_id);
+      if (this.redoRecord(note, input.attempt_id).target === input.answer.id && saved!.outcome.result === input.answer.result) return saved!;
+      throw new PracticeError('attempt_already_recorded', undefined, 'This attempt is already recorded as a redo with another point or result, so its judgment cannot change any more. Send it as it was saved.');
+    }
+    const { outcome, missed, open } = await this.withRedo(note, await this.deps.policy(topic.domain), { ...input, id: topic.id });
+    return { recorded: false, outcome, missed: this.withNotes(comesBack(missed, open, item, this.deps.today()), input.note ? [input.note] : []), left: this.left(open), completed_on: input.completed_on };
+  }
+
+  /** A saved redo with how its target and its item stand now; undefined when the item holds none with this attempt id. */
+  async shownRedo(id: string, attemptId: string): Promise<ShownRedo | undefined> {
+    const note = await this.note(id), { item } = note;
+    if (!item.redo_ids.includes(attemptId)) return undefined;
+    const record = this.redoRecord(note, attemptId), open = await this.openNow(note), own = ownText(record);
+    return { recorded: true, missed: this.missedOf(note, record, open), left: this.left(open), completed_on: record.date,
+      outcome: { result: readResults(own)[0]!.result, due: recordedMissed(own, record.date)[0]?.due ?? null, stage: item.stage, next_review: item.next_review } };
+  }
+  private left(open: readonly OpenPoint[]) { return open.filter(point => point.due).length; }
+
+  /** The item's note with one more redo, after every check, and what that leaves. */
   private async withRedo(note: Note, policy: ReviewPolicy, { attempt_id, completed_on, minutes, answer, note: mistake, submission }: RecordedRedo) {
     const { item } = note, { redo } = policy, refuse = (code: string, guidance: string) => new PracticeError(code, undefined, `Nothing was saved. ${guidance}`);
     if (!redo) throw refuse('redos_not_enabled', 'This kind of practice has no redos.');
@@ -373,8 +460,9 @@ export class ReviewItems<Domain extends string> {
     const missed = missedInRedo([answer], completed_on, redo.afterDays), open = nextOpenPoints(before, [answer], missed);
     const metadata: Record<string, unknown> = { ...note.metadata, redo_ids: [...item.redo_ids, attempt_id], open_points: open };
     if (!open.length) delete metadata.open_points;
-    return serializeNote(metadata, note.body + renderRedo({ date: completed_on, target: answer.id, minutes, result: answer.result, evidence: answer.evidence, submission,
-      ...(missed.length ? { mistakes: renderMistakes(missed, mistake ? [mistake] : []) } : {}) }));
+    const outcome: RedoOutcome = { result: answer.result, due: missed[0]?.due ?? null, stage: item.stage, next_review: item.next_review };
+    return { outcome, missed, open, text: serializeNote(metadata, note.body + renderRedo({ date: completed_on, target: answer.id, minutes, result: answer.result, evidence: answer.evidence, submission,
+      ...(missed.length ? { mistakes: renderMistakes(missed, mistake ? [mistake] : []) } : {}) })) };
   }
 
   /**

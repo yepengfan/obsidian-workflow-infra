@@ -144,7 +144,7 @@ practice write tools.
 | `practice_design_preflight` | Return a problem's blocks with their SD Blocks reviews and gaps; see [Pre-problem check and roadmap](#pre-problem-check-and-roadmap). |
 | `practice_design_template` | Draft unsaved session progress, Excalidraw files and native `canvas.drawing` data for a new System Design topic. |
 | `practice_design_canvas` | Read the exact selected session or block review canvas as native drawing data, with its source revision; supports plain JSON and legacy compressed-json without saving. |
-| `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. With `points` it first locks them and their checks; see [Fixed checks](#fixed-checks). |
+| `practice_block_template` | Draft an unsaved SD Blocks review canvas, showing the block and the scenario, at `Blocks/Reviews/<block>/<day>-<attempt>.excalidraw.md`. With `points` it first locks them and their checks; see [Fixed checks](#fixed-checks). With `redo` and one point it is the canvas of a [redo](#redos). |
 | `practice_block_checks` | Return the locked checks of an SD Blocks attempt for judging, after the learner has submitted; read-only. |
 | `practice_add_review` | Create an unstarted review object without overwriting an existing one. |
 | `practice_record_review` | Append an ended attempt/reflection and calculate scheduling deterministically. |
@@ -401,7 +401,11 @@ in the vault follows the same one:
   that is later. `minutes` is the setting's `minutes` for each of them.
 - A point that left `Blocks.md` has no redo, and neither has an archived item.
 
-`practice_finish_redo` records one point: `{id, attempt_id, completed_on, minutes, scenario, point,
+A redo has a canvas of its own. `practice_block_template` with `redo: true` and exactly one point
+heads it `Redo: <block>` and names the setting's `minutes`. Without the setting it is refused
+(`redos_not_enabled`).
+
+`practice_finish_redo`, or the [card](#closeout-card), records one point: `{id, attempt_id, completed_on, minutes, scenario, point,
 mistake}`. `point` is judged as in a round, by its [fixed checks](#fixed-checks) when its canvas
 locked some. `mistake` is the note on a missed point, without an ID.
 
@@ -468,6 +472,19 @@ one click saves everything. The card is the default, and the text flow is the fa
   `closing_message` shows it in a code fence that the text cannot close. It is left out when the
   record will not hold it, such as for an archived item. If chat recorded the attempt first with
   other words, the status says `reflection_differs` and the card shows none.
+- **Mistake notes.** While a domain has [redos](#mistake-notes-and-redos), its card has `mistake_notes: true`.
+  Each missed point then carries `mistake`: its note, or `null` when none was sent, and when it is asked
+  again, on its `redo` date or `first` in the next round. It is neither when the pass archives the item. The
+  server scores every round, so each row of `message.results` needs its point's ID and no result.
+  `fix_next_time` is neither shown nor recorded. The checks are one fold, the results are called right,
+  partly right and wrong, and a criterion the server worked out from the points is left out, since the
+  table says the same. Something that is only recorded says so and has no cross (`mark`). If chat recorded the
+  attempt with other notes, the status says `mistakes_differ` and the card hides its own.
+- **Redo.** `redo` instead of `attempt` takes the fields of `practice_finish_redo` without `id`, and `message`
+  holds one row of results and nothing else (`redo_mismatch`). `card.redo` says how the point comes back and how
+  many redos are `left`, and `schedule` stays `unchanged`. The saved card shows no steps and no other points. The
+  card asks for a new preview when the point has no redo any more, or when its next date, or the stage or
+  next review of the block, would differ from what the learner confirmed.
 - **Saved card.** `practice_closeout_status` adds `progress` once everything is saved: the live
   schedule's `steps` in days, the item's `stage`, and whether it is `archived`, waits for a `retry`
   after a fail, or was `placed` past the earlier steps. `next_pass` says what a pass in the next round
@@ -482,7 +499,7 @@ one click saves everything. The card is the default, and the text flow is the fa
 
 The commit and status tools are marked as card-only, but that is a hint to clients, not access
 control: the server authorizes and checks every call. `src/closeout.ts` owns the flow,
-`src/closeout-card.ts` the message rules and `src/closeout-view.ts` the page. Clients cache the page
+`src/closeout-subject.ts` what is recorded, a round or a redo, `src/closeout-card.ts` the message rules and `src/closeout-view.ts` the page. Clients cache the page
 by its URI, so a changed page gets a new version in `src/closeout-widget.ts` and the earlier URIs stay.
 
 ## Multi-day System Design practice
