@@ -3,7 +3,7 @@ import { loadBlockChecks } from './block-checks.js';
 import type { BlockMap } from './block-map.js';
 import { lockNotice, lockPoints, scoreRound } from './check-scoring.js';
 import { BLOCK_MAP, practiceDomains } from './practice-domains.js';
-import type { ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
+import type { AttemptRecord, ItemState, ModuleAttempt, PracticeModule, PracticeModulePorts, SavedRounds, ScoredAttempt, SubmittedAttempt } from './practice-module.js';
 import { REVIEW_ITEMS_PREFIX } from './practice-schema.js';
 import type { RoundLocks } from './round-locks.js';
 import { type blockChecksSchema, blockItemId, blockReviewCanvas, blocksOverview, type blockTemplateSchema, checkPoints, checkPointsAnswered, itemBlock, pointCoverage,
@@ -11,8 +11,15 @@ import { type blockChecksSchema, blockItemId, blockReviewCanvas, blocksOverview,
 import { PracticeError } from './errors.js';
 import type { PassCriterion } from './srs/criteria.js';
 import { type HistoryEntry, parseHistory } from './srs/history.js';
+import { matchesMissed, type OpenPoint } from './srs/mistakes.js';
 
 const ROOT = practiceDomains['sd-blocks'].root;
+
+/** Whether a point is open, and until when; null once it was answered right. */
+function openState(open: readonly OpenPoint[], id: string) {
+  const point = open.find(candidate => candidate.id === id);
+  return point ? { state: point.state, redo: point.due ?? null } : null;
+}
 
 /** SD Blocks behind the practice module contract: the block map, fixed checks, point results and review canvases. */
 export class SdBlocksModule implements PracticeModule {
@@ -43,9 +50,10 @@ export class SdBlocksModule implements PracticeModule {
     }
   }
 
-  async review(itemId: string, body: string) {
-    const block = itemBlock(await this.blockMap(), itemId);
-    return { block: { id: block.id, title: block.title, note: block.note, cards: block.cards, points: pointRotation(block, parseHistory(body)) } };
+  async review(itemId: string, body: string, open?: readonly OpenPoint[]) {
+    const block = itemBlock(await this.blockMap(), itemId), points = pointRotation(block, parseHistory(body));
+    return { block: { id: block.id, title: block.title, note: block.note, cards: block.cards,
+      points: open ? points.map(point => ({ ...point, open: openState(open, point.id) })) : points } };
   }
 
   async add(itemId: string) { itemBlock(await this.blockMap(), itemId); }
@@ -58,11 +66,16 @@ export class SdBlocksModule implements PracticeModule {
     return recordsPoints(entry, points ?? [], new Set(scoring?.targets.flatMap(target => target.checks ? [target.id] : [])));
   }
 
-  async attempt(itemId: string, attempt: ModuleAttempt) {
+  async attempt(itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord> {
     if (attempt.problem !== undefined || attempt.deep_dives !== undefined || attempt.concept_observations?.length) throw new PracticeError('unsupported_practice_domain');
-    checkPoints(itemBlock(await this.blockMap(), itemId), attempt.points);
+    const block = itemBlock(await this.blockMap(), itemId), notes = attempt.mistakes ?? [];
+    checkPoints(block, attempt.points);
     if (!attempt.scoring?.targets.length) checkPointsAnswered(attempt.criteria, attempt.points!);
-    return renderPoints(attempt.points!);
+    if (!matchesMissed(attempt.points!, notes)) {
+      const missed = attempt.points!.filter(point => point.result !== 'mastered').map(point => point.id).join(', ');
+      throw new PracticeError('mistakes_mismatch', undefined, `Nothing was saved. mistakes takes at most one note for each point answered partial or weak, and none for another point. ${missed ? `In this round: ${missed}.` : 'This round has none.'}`);
+    }
+    return { details: renderPoints(attempt.points!), examined: { answers: attempt.points!, targets: block.points.map(point => point.id), notes } };
   }
 
   async coverage(itemId: string, { history, current }: SavedRounds) {

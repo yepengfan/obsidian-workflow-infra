@@ -7,7 +7,8 @@ import { parsePracticeNote } from '../practice-note.js';
 import { conceptIdSchema, REVIEW_ITEMS_PREFIX, reviewSummarySchema as summarySchema, slugSchema, type ReviewSummary } from '../practice-schema.js';
 import type { IndexedReview } from '../review-index.js';
 import { judge, type CriterionResult, type PassCriterion } from './criteria.js';
-import { latestPassed, renderEntry } from './history.js';
+import { escapeRedos, latestPassed, parseRecords, renderEntry } from './history.js';
+import { type ExaminedTargets, missedInRound, nextOpenPoints, openPoints, openPointsSchema, renderMistakes } from './mistakes.js';
 import { nextSchedule, passEffect, type ScheduleConfig, type ScheduleState } from './schedule.js';
 
 const text = z.string().max(12000);
@@ -16,7 +17,10 @@ const itemSchema = summarySchema.extend({ prompt: requiredText, source: text.opt
   /** Where each attempt was finished from, an opaque key such as a session note path, when its caller named one. */
   attempt_sessions: z.record(z.string(), z.string()).default({}),
   /** What each attempt was about, an opaque key such as a problem id, when its caller named one. */
-  attempt_subjects: z.record(z.string(), z.string()).default({}) });
+  attempt_subjects: z.record(z.string(), z.string()).default({}),
+  /** The redos in the history, which are not rounds and so never in `attempt_ids`. */
+  redo_ids: z.array(z.string()).max(5000).default([]),
+  open_points: openPointsSchema });
 
 export function serializeNote(metadata: Record<string, unknown>, body: string) { return `---\n${stringify(metadata)}---\n${body}`; }
 
@@ -44,6 +48,8 @@ export interface RecordedAttempt {
   placement?: boolean;
   /** A module's own history section, rendered after the criteria. */
   details?: string;
+  /** What the attempt examined, when its missed targets come back as redos. */
+  examined?: ExaminedTargets;
   /**
    * An opaque key for where the attempt was finished from, stored with the
    * attempt in the same conditional write, so a caller can tell a retry from
@@ -65,6 +71,8 @@ export interface ReviewPolicy {
   readonly criteria: readonly PassCriterion[];
   /** The stage a passed placement moves to; absent when the module records no placements. */
   readonly placementStage?: number;
+  /** When a wrong target of a round comes back on its own; absent when the module has no redos. */
+  readonly redo?: { readonly afterDays: number };
 }
 
 export interface ReviewItemsDependencies<Domain extends string> {
@@ -144,11 +152,29 @@ export class ReviewItems<Domain extends string> {
 
   async review(id: string, includeHistory = false) {
     const note = await this.note(id);
-    await this.deps.policy(note.item.domain as Domain);
+    const { redo } = await this.deps.policy(note.item.domain as Domain);
     if (note.item.status !== 'active') throw new PracticeError('review_archived');
     const passed = latestPassed(note.metadata, note.body);
     return { ...summarySchema.parse(note.item), last_result: passed === null ? null : passed ? 'passed' as const : 'failed' as const, prompt: note.item.prompt, concept_ids: note.item.concept_ids, source: note.item.source ?? null,
-      revision: note.revision, ...(includeHistory ? { history: note.body } : {}) };
+      revision: note.revision, ...(includeHistory ? { history: note.body } : {}), ...(redo ? { open_points: this.open(note) } : {}) };
+  }
+
+  /** The item's open targets. Its history decides; only when that cannot be read back as the item's rounds does the saved copy. */
+  private open({ item, body }: Awaited<ReturnType<typeof this.note>>) {
+    try {
+      const records = parseRecords(body, item.redo_ids.length);
+      if (records.filter(record => 'round' in record).length === item.review_count) return openPoints(records);
+    } catch (error) {
+      if (!(error instanceof PracticeError)) throw error;
+    }
+    return item.open_points;
+  }
+
+  /** The `Mistakes` section and the open targets an attempt leaves. Without redos it adds no section and opens nothing, but still closes what it answered right. */
+  private missed(note: Awaited<ReturnType<typeof this.note>>, { redo }: ReviewPolicy, { answers, targets, notes }: ExaminedTargets, day: string) {
+    const points = redo ? missedInRound(answers, day, redo.afterDays) : [];
+    const open = nextOpenPoints(this.open(note), answers, points).filter(point => targets.includes(point.id));
+    return { open, ...(points.length ? { section: renderMistakes(points, notes) } : {}) };
   }
 
   /** Creates an unstarted item once; an existing item with the same domain and title is returned unchanged. */
@@ -218,10 +244,15 @@ export class ReviewItems<Domain extends string> {
       ...(input.session ? { attempt_sessions: { ...note.item.attempt_sessions, [input.attempt_id]: input.session } } : {}),
       ...(input.subject ? { attempt_subjects: { ...note.item.attempt_subjects, [input.attempt_id]: input.subject } } : {}) };
     delete metadata.last_outcome;
+    const missed = input.examined && (policy.redo || Object.hasOwn(note.metadata, 'open_points')) ? this.missed(note, policy, input.examined, input.completed_on) : undefined;
+    if (missed?.open.length) metadata.open_points = missed.open;
+    else if (missed) delete metadata.open_points;
+    // Once an item can have redos, learner text must not read as one.
+    const verbatim = !policy.redo && !note.item.redo_ids.length, learner = (value?: string) => value === undefined || verbatim ? value : escapeRedos(value);
     const ordered = criteria.map(criterion => input.criteria.find(result => result.id === criterion.id)!);
     const entry = renderEntry({ date: input.completed_on, round: change.review_count, passed, nextReview: change.next_review,
-      criteria: ordered, reflection: input.reflection, submission: input.submission, observations: input.observations,
-      placement: input.placement, details: input.details });
+      criteria: ordered, reflection: learner(input.reflection), submission: learner(input.submission), observations: learner(input.observations),
+      placement: input.placement, details: [input.details, missed?.section].filter(section => section !== undefined).join('\n') });
     await this.deps.notes.put(note.path, serializeNote(metadata, note.body + entry), note.revision);
     return { ...summarySchema.parse(metadata), passed, unmet_criteria: unmet, recorded: true };
   }

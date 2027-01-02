@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import type { HistoryEntry } from './srs/history.js';
+import { type ExaminedResult, readResults, RESULTS, resultLine } from './srs/results.js';
+
+export type { ExaminedResult } from './srs/results.js';
 
 /**
  * What a round examined and how each was answered: SD Blocks points and
  * System Design deep dives. A module records them in a section of its own in
  * the history entry, and reads the sections back to decide what to examine next.
  */
-
-const RESULTS = ['mastered', 'partial', 'weak'] as const;
-export type ExaminedResult = (typeof RESULTS)[number];
 
 /** One examined target with its judgment and evidence; `id` is the module's own id format. */
 export const examinedResultSchema = (id: z.ZodString) => z.strictObject({
@@ -24,11 +24,9 @@ export function matchesTargets(targets: readonly { id: string }[], answers: read
   return new Set(ids).size === ids.length && ids.every(id => known.has(id));
 }
 
-const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim();
-
 /** The history section under a level-4 `heading` that records the answers; `examinedRotation` reads it back. */
 export function renderExamined(heading: string, answers: readonly ExaminedAnswer[]) {
-  return `#### ${heading}\n\n${answers.map(answer => `- ${answer.result} \`${answer.id}\`: ${oneLine(answer.evidence)}`).join('\n')}\n`;
+  return `#### ${heading}\n\n${answers.map(resultLine).join('\n')}\n`;
 }
 
 /** The answers one entry recorded, read only from the module's own section, before any learner text. */
@@ -41,8 +39,7 @@ export function recordedAnswers(heading: string, entry: HistoryEntry): ExaminedA
   if (start < 0 || (learnerText >= 0 && learnerText < start)) return [];
   const rest = entry.text.slice(start + marker.length);
   const end = rest.search(/^#{1,4} /mu);
-  return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^- (mastered|partial|weak) `([a-z0-9-]+)`: (.*)$/gmu)]
-    .map(match => ({ id: match[2]!, result: match[1] as ExaminedResult, evidence: match[3]! }));
+  return readResults(end < 0 ? rest : rest.slice(0, end));
 }
 
 export interface Examined<Target> {

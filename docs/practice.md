@@ -319,6 +319,49 @@ the vault calendar. `completed_on` preserves the actual completion date on a
 later save. Future dates and dates preceding the last recorded review are
 rejected.
 
+### Mistake notes and redos
+
+An optional top-level `redo` in the practice-review manifest turns this on for the
+domains it lists. Without it nothing here applies: results and written records stay
+as they were. It sits outside `schedule`, so an older server ignores it. A value that is
+not valid fails every module with `invalid_practice_config`, like the rest of the manifest.
+
+```yaml
+redo: {after_days: 3, minutes: 5, domains: [sd-blocks]}
+```
+
+- `practice` returns `redo` by domain. An attempt may then carry `mistakes`, one
+  `{id, answered, right, gap, remember}` per point answered `partial` or `weak`. A note for
+  another point is refused before any write (`mistakes_mismatch`). A missing note is not:
+  the point is recorded without one. While a domain has no redos, `mistakes` is ignored.
+- The history entry gets a `#### Mistakes` section after its results, with one heading per
+  missed point and the note below it. `src/srs/mistakes.ts` owns the format:
+
+  | Heading | When |
+  | --- | --- |
+  | `` ##### `id` · wrong · redo 2027-03-05 `` | A wrong point, `after_days` after the round |
+  | `` ##### `id` · wrong · first next time `` | Every point of the round was wrong, so the whole round comes first |
+  | `` ##### `id` · partly right · first next time `` | A partly right point |
+
+- A redo is a record of its own between the rounds, `### 2027-03-05 · Redo <id>`. It has no
+  round number, is not in `review_count` or `attempt_ids`, and its ID goes into `redo_ids`.
+  The server reads this format; no tool writes one yet.
+- The latest result of a point decides its state: right closes it, and a missed one is open.
+  Only results with a heading in `Mistakes` open a point, so older records open none.
+- `open_points` in the item's properties is a copy of that state for the queue and the
+  dashboards, `[{id, state, due}]`, where only a wrong point with a redo has `due`. It is saved
+  in the same conditional write as the record, and absent when nothing is open. A point that
+  left `Blocks.md` is not listed. The history decides, and the copy is used only when the
+  history cannot be read back. A round saved after the setting was removed still closes the
+  points it answers right.
+- `practice_review` adds `open` to each point of a block: `null`, or `state` with the `redo`
+  date or `null`.
+- Learner text cannot pass for a redo. Once an item can have one, a line of learner text that
+  would read as a redo heading is saved with a backslash before it, which Markdown does not show.
+  Only as many redos are read as `redo_ids` names, counted from the newest.
+
+Judging, the order of the points and the schedule do not use these states yet.
+
 ## Closing an attempt
 
 An attempt ends with one short message. It is both the feedback and the save preview, and

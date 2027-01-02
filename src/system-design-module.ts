@@ -7,7 +7,7 @@ import { OperationError, PracticeError } from './errors.js';
 import { coverageTable } from './examined-results.js';
 import { NoteError, validPath } from './paths.js';
 import { practiceDomains } from './practice-domains.js';
-import type { ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals, SavedRounds } from './practice-module.js';
+import type { AttemptRecord, ModuleAttempt, PracticeModule, PracticeModulePorts, ReviewSignals, SavedRounds } from './practice-module.js';
 import { parsePracticeNote } from './practice-note.js';
 import { blockItemId } from './sd-blocks.js';
 import { parseHistory } from './srs/history.js';
@@ -128,7 +128,7 @@ export class SystemDesignModule implements PracticeModule {
     return deepDiveRotation(dives, history);
   }
 
-  async attempt(_itemId: string, attempt: ModuleAttempt) {
+  async attempt(_itemId: string, attempt: ModuleAttempt): Promise<AttemptRecord> {
     if (attempt.points?.length) throw new PracticeError('unsupported_practice_domain');
     // The round's evidence as the session stores it; a standalone review has none, so its judgment is not checked.
     const evidence = attempt.concept_observations;
@@ -137,16 +137,16 @@ export class SystemDesignModule implements PracticeModule {
     if (attempt.problem === undefined) {
       if (evidence?.some(observation => observation.block !== undefined)) checkObservationBlocks(await this.blockMap(), evidence);
       if (evidence) checkCoreConcepts(attempt.concept_ids ?? [], attempt.criteria, evidence);
-      return undefined;
+      return {};
     }
     const map = await this.blockMap();
     if (evidence) checkObservationBlocks(map, evidence);
     const row = findProblem(map, { problem: attempt.problem });
     if (!row) throw new PracticeError('unknown_problem');
     if (evidence) checkCoreBlocks(map, attempt.problem, attempt.criteria, evidence);
-    if (!attempt.deep_dives?.length) return undefined;
+    if (!attempt.deep_dives?.length) return {};
     checkDeepDives(await this.problemDeepDives(row), attempt.deep_dives);
-    return renderDeepDives(attempt.deep_dives);
+    return { details: renderDeepDives(attempt.deep_dives) };
   }
 
   /**
